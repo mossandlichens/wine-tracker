@@ -158,6 +158,7 @@ test('strangers see only the sign-in page, and removing a member locks them out'
   await guest.screenshot({ path: 'test-results/7-sign-in.png' })
 
   await guest.getByRole('link', { name: 'Create account' }).click()
+  await expect(guest.getByRole('heading', { name: 'Create your account' })).toBeVisible()
   await guest.getByLabel('Email address').fill('asha@example.com')
   await guest.screenshot({ path: 'test-results/8-create-account.png' })
   await guest.getByRole('button', { name: 'Send me the link' }).click()
@@ -220,6 +221,7 @@ test('export as zip, delete, restore, and sign out and in again', async ({ page 
   await expect(page.getByText('1 note restored')).toBeVisible()
 
   await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Wine Tracker' })).toBeVisible()
   await page.getByLabel('Email address').fill('owner@example.com')
   await page.getByLabel('Password').fill('wrong password')
   await page.getByRole('button', { name: 'Sign in' }).click()
