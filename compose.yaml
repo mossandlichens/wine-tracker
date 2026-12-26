@@ -7,13 +7,15 @@ services:
       SMTP_HOST: smtp.strato.de
       SMTP_PORT: "465"
       SMTP_USER: support@mossandlichens.com
+      MAIL_PASSWORD_FILE: /mail/mail-password.enc
+      MAIL_KEY_FILE: /key/mail.key
     ports:
       # Only this machine can reach it. Caddy passes requests on.
       - "127.0.0.1:3000:3000"
     volumes:
       - wine-tracker-data:/data
-      # Unlocks the mail password, which is stored encrypted in wine-tracker-data.
-      - wine-tracker-key:/key
+      # The encrypted mail password, and in another place the key for it. The README says how to make them.
+      - ./mail:/mail:ro
+      - /etc/wine-tracker:/key:ro
 volumes:
-  wine-tracker-key:
   wine-tracker-data:

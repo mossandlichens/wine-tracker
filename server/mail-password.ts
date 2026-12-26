@@ -1,29 +1,20 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { createDecipheriv, pbkdf2Sync } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 
 /** The encrypted password and its key are kept in two places, so that a copy of one is of no use. */
 export interface PasswordFiles { encrypted: string; key: string }
 
-const write = (file: string, data: Buffer) => {
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(`${file}.new`, data, { mode: 0o600 })
-  renameSync(`${file}.new`, file)
-}
-
-export function savePassword(files: PasswordFiles, password: string): void {
-  if (!existsSync(files.key)) write(files.key, randomBytes(32))
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', readFileSync(files.key), iv)
-  const text = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()])
-  write(files.encrypted, Buffer.concat([iv, cipher.getAuthTag(), text]))
-}
-
-/** Null when no password has been saved. Throws when it cannot be decrypted. */
+/**
+ * Reads a file made with: openssl enc -aes-256-cbc -pbkdf2 -a -pass file:mail.key
+ * Null when there is no such file. Throws when the key does not fit.
+ */
 export function readPassword(files: PasswordFiles): string | null {
   if (!existsSync(files.encrypted)) return null
-  const data = readFileSync(files.encrypted)
-  const decipher = createDecipheriv('aes-256-gcm', readFileSync(files.key), data.subarray(0, 12), { authTagLength: 16 })
-  decipher.setAuthTag(data.subarray(12, 28))
-  return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8')
+  const data = Buffer.from(readFileSync(files.encrypted, 'utf8'), 'base64')
+  if (data.subarray(0, 8).toString('latin1') !== 'Salted__') throw new Error('Not a file made by openssl enc')
+  // Like OpenSSL: the first line of the key file, and 10,000 rounds.
+  const secret = readFileSync(files.key, 'utf8').split(/\r?\n/)[0]!
+  const derived = pbkdf2Sync(secret, data.subarray(8, 16), 10_000, 48, 'sha256')
+  const decipher = createDecipheriv('aes-256-cbc', derived.subarray(0, 32), derived.subarray(32))
+  return Buffer.concat([decipher.update(data.subarray(16)), decipher.final()]).toString('utf8').replace(/\r?\n$/, '')
 }

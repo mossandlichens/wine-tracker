@@ -26,16 +26,44 @@ Each merge to `main` publishes a private image, `ghcr.io/mossandlichens/wine-tra
 
 If Caddy itself runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
 
-**Sending emails:** anyone can create an account by confirming their email address, or choose a new password. The app sends these emails from support@mossandlichens.com through Strato. Give it the password of that mailbox once, on the server:
+**Sending emails:** anyone can create an account by confirming their email address, or choose a new password. The app sends these emails from support@mossandlichens.com through Strato. It reads the password of that mailbox from an encrypted file, which you make with OpenSSL. Without that file, only the owner has an account.
 
-```
-docker compose run --rm wine-tracker npm run set-mail-password
-docker compose up -d --force-recreate
-```
+Run this in Bash, in the folder with `compose.yaml`:
 
-The first command asks for the password without showing it, sends a test email to the mailbox itself, and saves the password only if that worked. Run both again whenever the password changes. Without a password, only the owner has an account.
+1. Make a random key, in a folder of its own:
 
-The password is stored encrypted in the `wine-tracker-data` volume. Its key is in a separate volume, `wine-tracker-key`, so a backup of the data does not give the password away. Never back up both to the same place. The app has to decrypt the password by itself, so this does not protect it from someone who controls the server.
+   ```
+   sudo mkdir -p /etc/wine-tracker
+   sudo openssl rand -hex -out /etc/wine-tracker/mail.key 32
+   ```
+
+2. Type the mailbox password and encrypt it into `mail/mail-password.enc`. It is not shown, and does not end up in the shell's history:
+
+   ```
+   sudo mkdir -p mail
+   (
+     IFS= read -rsp 'Mailbox password: ' PW; echo
+     printf %s "$PW" | sudo openssl enc -aes-256-cbc -pbkdf2 -a -pass file:/etc/wine-tracker/mail.key -out mail/mail-password.enc
+   )
+   ```
+
+3. Let only the app read both files. It runs as user 1000 in the container:
+
+   ```
+   sudo chown 1000 /etc/wine-tracker/mail.key mail/mail-password.enc
+   sudo chmod 400 /etc/wine-tracker/mail.key mail/mail-password.enc
+   ```
+
+4. Start the app with them, and send a test email to the mailbox itself:
+
+   ```
+   docker compose up -d --force-recreate
+   docker compose exec wine-tracker npm run test-mail
+   ```
+
+To see what is in the file, run `sudo openssl enc -d -aes-256-cbc -pbkdf2 -a -pass file:/etc/wine-tracker/mail.key -in mail/mail-password.enc`. This shows the password. When the password changes, repeat steps 2 to 4.
+
+Never back up the key and the encrypted file to the same place: together they give the password away. For the same reason, this does not protect it from someone who controls the server.
 
 **Updating:** `docker compose pull && docker compose up -d`
 

@@ -9,8 +9,7 @@ export const publicUrl = new URL(process.env.PUBLIC_URL ?? `http://localhost:${p
 if (!publicUrl.pathname.endsWith('/')) publicUrl.pathname += '/'
 
 const dataDir = process.env.DATA_DIR ?? 'data'
-const { SMTP_HOST, SMTP_PORT, SMTP_USER, MAIL_FROM } = process.env
-export const passwordFiles = { encrypted: join(dataDir, 'mail-password.enc'), key: join(process.env.KEY_DIR ?? 'key', 'mail.key') }
+const { SMTP_HOST, SMTP_PORT, SMTP_USER, MAIL_FROM, MAIL_PASSWORD_FILE = 'mail/mail-password.enc', MAIL_KEY_FILE = 'key/mail.key' } = process.env
 export const mailSettings: MailSettings | undefined = SMTP_HOST
   ? { host: SMTP_HOST, port: Number(SMTP_PORT || 465), user: SMTP_USER || undefined, from: MAIL_FROM || `Wine Tracker <${SMTP_USER}>` }
   : undefined
@@ -20,10 +19,10 @@ export function openMail(): ReturnType<typeof mailer> | string {
   if (!mailSettings) return 'SMTP_HOST is not set'
   if (!mailSettings.user) return mailer(mailSettings)
   try {
-    const password = readPassword(passwordFiles)
-    return password === null ? 'the mail password is not set. Run: npm run set-mail-password' : mailer({ ...mailSettings, password })
-  } catch {
-    return 'the mail password cannot be decrypted. Set it again: npm run set-mail-password'
+    const password = readPassword({ encrypted: MAIL_PASSWORD_FILE, key: MAIL_KEY_FILE })
+    return password === null ? `there is no file ${MAIL_PASSWORD_FILE}` : mailer({ ...mailSettings, password })
+  } catch (error) {
+    return `${MAIL_PASSWORD_FILE} cannot be decrypted with ${MAIL_KEY_FILE} (${(error as Error).message})`
   }
 }
 

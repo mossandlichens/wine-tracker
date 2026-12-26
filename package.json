@@ -10,7 +10,7 @@
     "dev": "vite web",
     "build": "vite build web",
     "start": "node server/main.ts",
-    "set-mail-password": "node server/set-mail-password.ts",
+    "test-mail": "node server/test-mail.ts",
     "reset-link": "node server/reset-link.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
