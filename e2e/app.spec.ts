@@ -13,6 +13,7 @@ let server: ChildProcess
 let ownerLink = ''
 let mailServer: Server
 let mails: string[] = []
+let serverLog = ''
 
 // Just enough of a mail server to receive what the app sends.
 function startMailServer(): Promise<number> {
@@ -46,17 +47,18 @@ test.beforeEach(async () => {
     env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL_, DATA_DIR: mkdtempSync(join(tmpdir(), 'wt-e2e-')), SMTP_URL: `smtp://127.0.0.1:${mailPort}`, MAIL_FROM: 'Wine Tracker <wine@example.com>' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
-  let out = ''
+  serverLog = ''
   await new Promise<void>((resolve, reject) => {
-    server.on('exit', () => reject(new Error(`The server stopped:\n${out}`)))
+    server.on('exit', () => reject(new Error(`The server stopped:\n${serverLog}`)))
     server.stdout!.on('data', (chunk) => {
-      out += chunk
-      ownerLink = /http\S+#\/link\/\S+/.exec(out)?.[0] ?? ownerLink
-      if (out.includes('Server listening')) resolve()
+      serverLog += chunk
+      ownerLink = /http\S+#\/link\/\S+/.exec(serverLog)?.[0] ?? ownerLink
+      if (serverLog.includes('Server listening')) resolve()
     })
   })
 })
-test.afterEach(async () => {
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) console.log(serverLog)
   const stopped = new Promise((r) => server.once('exit', r))
   server.kill()
   await stopped

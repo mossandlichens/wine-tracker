@@ -21,6 +21,9 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - name: Show the page as it was when a browser test failed
+        if: failure()
+        run: cat test-results/*/error-context.md || true
   image:
     needs: test
     runs-on: ubuntu-latest
