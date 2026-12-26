@@ -1,11 +1,9 @@
 # Wine Tracker
 
-Tasting notes for WSET Level 3 study. Members write notes in the order of the WSET tasting card and search them later.
+An app for tasting notes. Members write down the wines they taste, in plain words, and search them later.
 
 - Spec: [Confluence](https://mossandlichens.atlassian.net/wiki/spaces/WINE/pages/7832077)
 - Tasks: [Jira](https://mossandlichens.atlassian.net/browse/WINE-1)
-
-The WSET tasting card may only be reproduced with WSET's written permission. The app sends its terms to signed-in members only, but anyone with an email address can become a member. Ask WSET for permission before you share the app.
 
 ## Run it on the server
 

@@ -211,7 +211,7 @@ export async function buildApp({ db, publicUrl, webRoot, sendMail, logger = fals
       })
     })
 
-    // The app itself, with the WSET terms in it, is only sent to members.
+    // The app itself is only sent to members.
     if (webRoot) {
       await members.register(fastifyStatic, { root: `${webRoot}/members`, prefix: '/members/', decorateReply: false, index: false, cacheControl: false,
         setHeaders: (res) => { res.header('cache-control', 'private, max-age=31536000, immutable') } })

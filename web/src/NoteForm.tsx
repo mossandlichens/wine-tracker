@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { fieldsFor, SECTIONS, type Field, type Note } from '../../shared/note.ts'
+import { MAX, SECTIONS, starsOf, type Field, type Note } from '../../shared/note.ts'
 import { distinct, plain } from '../../shared/search.ts'
 import type { NoteStore } from './store.ts'
 
@@ -60,7 +60,7 @@ export function NoteForm({ id, store, state }: { id: string; store: NoteStore; s
       </nav>
       <main className="body" ref={body}>
         {(error || (state.status === 'refused' && state.error)) && <p className="error" role="alert">{error || state.error}</p>}
-        {fieldsFor(section, values).map((f) => f.kind === 'grapes'
+        {section.fields.map((f) => f.kind === 'grapes'
           ? <Grapes key={f.id} field={f} grapes={grapes} known={distinct(state.notes.flatMap((n) => n.grapes))} onChange={(g) => store.edit(note, { values, grapes: g })} />
           : <FieldInput key={f.id} field={f} value={values[f.id] ?? ''} known={f.suggest ? distinct(state.notes.map((n) => n.values[f.id])) : []} onChange={(v) => set(f.id, v)} />)}
         {step === SECTIONS.length - 1 && existing && <button className="danger" onClick={remove}>Delete this note</button>}
@@ -78,14 +78,13 @@ export function NoteForm({ id, store, state }: { id: string; store: NoteStore; s
 function FieldInput({ field, value, known, onChange }: { field: Field; value: string; known: string[]; onChange: (v: string) => void }) {
   const id = useId()
   if (field.kind === 'pick') {
-    const five = field.options!.includes('Medium(-)')
     return (
       <div className="field">
         <div className="label" id={id}>{field.label}</div>
-        <div role="group" aria-labelledby={id} className={five ? 'picks five' : 'picks'}>
+        <div role="group" aria-labelledby={id} className="picks">
           {field.options!.map((o) => (
             <button key={o} aria-pressed={o === value} aria-label={o} onClick={() => onChange(o === value ? '' : o)}>
-              {o.replace('Medium(', 'Med(')}
+              {field.id === 'rating' ? starsOf(o).replaceAll('☆', '') : o}
             </button>
           ))}
         </div>
@@ -96,8 +95,8 @@ function FieldInput({ field, value, known, onChange }: { field: Field; value: st
     <div className="field">
       <label className="label" htmlFor={id}>{field.label}</label>
       {field.kind === 'long'
-        ? <textarea id={id} rows={4} maxLength={5000} placeholder={field.hint} value={value} onChange={(e) => onChange(e.target.value)} />
-        : <input id={id} type={field.kind === 'date' ? 'date' : 'text'} maxLength={300} placeholder={field.hint} value={value}
+        ? <textarea id={id} rows={3} maxLength={MAX.long} placeholder={field.hint} value={value} onChange={(e) => onChange(e.target.value)} />
+        : <input id={id} type={field.kind === 'date' ? 'date' : 'text'} maxLength={MAX.text} placeholder={field.hint} value={value}
             list={known.length ? `${id}-known` : undefined} onChange={(e) => onChange(e.target.value)} />}
       {known.length > 0 && <datalist id={`${id}-known`}>{known.map((k) => <option key={k} value={k} />)}</datalist>}
     </div>

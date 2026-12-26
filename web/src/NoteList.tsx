@@ -1,16 +1,13 @@
 import type { Note } from '../../shared/note.ts'
-import { QUALITY, TYPES } from '../../shared/note.ts'
+import { RATINGS, starsOf, TYPES } from '../../shared/note.ts'
 import { distinct, EMPTY_QUERY, searchNotes, type Query } from '../../shared/search.ts'
 import type { NoteStore } from './store.ts'
 
 export const formatDate = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
-function summary(n: Note): string {
-  const v = n.values
-  return [v.nosePrimary, v.palatePrimary, v.acidity && `${v.acidity} acidity`, v.body && `${v.body} body`].filter(Boolean).join('. ')
-    || v.conclusionComments || v.palateComments || v.noseComments || ''
-}
+const summary = ({ values: v }: Note) =>
+  [v.tastes, v.smells, v.looks].filter(Boolean).join('. ') || v.verdictComments || v.tastingComments || v.wineComments || ''
 
 export function NoteList({ state, query, onQuery }: { state: NoteStore['snapshot']; query: Query; onQuery: (q: Query) => void }) {
   const { notes, pending } = state
@@ -19,7 +16,7 @@ export function NoteList({ state, query, onQuery }: { state: NoteStore['snapshot
     { key: 'type', label: 'Type', options: TYPES },
     { key: 'grape', label: 'Grape', options: distinct(notes.flatMap((n) => n.grapes)) },
     { key: 'place', label: 'Place', options: distinct(notes.flatMap((n) => [n.values.country, n.values.region])) },
-    { key: 'quality', label: 'Quality', options: QUALITY },
+    { key: 'rating', label: 'Rating', options: RATINGS },
   ]
   const filtered = Object.values(query).some(Boolean)
   return (
@@ -29,7 +26,7 @@ export function NoteList({ state, query, onQuery }: { state: NoteStore['snapshot
           <h1>Tasting notes</h1>
           <a className="link" href="#/members">Account</a>
         </div>
-        <input type="search" aria-label="Search all notes" placeholder="Search, such as lime or oak" value={query.text}
+        <input type="search" aria-label="Search all notes" placeholder="Search, such as lemon or Spain" value={query.text}
           onChange={(e) => onQuery({ ...query, text: e.target.value })} />
         <div className="filters">
           {filters.map(({ key, label, options }) => (
@@ -55,7 +52,7 @@ export function NoteList({ state, query, onQuery }: { state: NoteStore['snapshot
           {results.map((n) => (
             <li key={n.id}>
               <a className="card" href={`#/note/${n.id}`}>
-                <span className="row"><strong>{n.values.name?.trim() || 'Needs a name'}</strong>{n.values.quality && <span className="quality">{n.values.quality}</span>}</span>
+                <span className="row"><strong>{n.values.name?.trim() || 'Needs a name'}</strong>{n.values.rating && <span className="rating" role="img" aria-label={n.values.rating}>{starsOf(n.values.rating)}</span>}</span>
                 <span className="quiet">
                   {[n.values.region || n.values.country, n.values.vintage, n.values.tasted && `tasted ${formatDate(n.values.tasted)}`].filter(Boolean).join(' · ')}
                 </span>

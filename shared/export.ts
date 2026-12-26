@@ -10,7 +10,8 @@ function noteText({ values, grapes }: ExportedNote): string {
     const lines = fields.flatMap((f) => {
       const value = f.kind === 'grapes' ? grapes.join(', ') : values[f.id]
       if (!value || f.id === 'name') return []
-      return [f.kind === 'long' ? `${f.label}:\n${value}` : `${f.label}: ${value}`]
+      const label = /\?$/.test(f.label) ? f.label : `${f.label}:`
+      return [f.kind === 'long' ? `${label}\n${value}` : `${label} ${value}`]
     })
     return lines.length ? `${label.toUpperCase()}\n${lines.join('\n')}\n` : ''
   })

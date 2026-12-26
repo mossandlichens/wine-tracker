@@ -24,7 +24,7 @@ export function SignIn({ onDone, canEmail }: { onDone: (user: User) => void; can
   return (
     <main className="door">
       <h1>Wine Tracker</h1>
-      <p>Tasting notes for WSET Level 3 study.</p>
+      <p>Write down the wines you taste, and find them again.</p>
       <form onSubmit={onSubmit}>
         <label>Email address<input name="email" type="email" autoComplete="username" required maxLength={200} /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={200} /></label>

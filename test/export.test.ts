@@ -7,7 +7,7 @@ const note = (id: string, values: Record<string, string>, grapes: string[] = [])
 const backup = {
   format: 'wine-tracker', version: 1,
   notes: [
-    note('a', { name: 'Rías Baixas', tasted: '2027-01-05', acidity: 'High', noseComments: 'Smells like\nthe sea' }, ['Albariño', 'Loureiro']),
+    note('a', { name: 'Rías Baixas', tasted: '2027-01-05', rating: '4 stars', smells: 'Like\nthe sea' }, ['Albariño', 'Loureiro']),
     note('b', { name: '../a/b: "c"?' }),
     note('c', { name: 'Rioja' }),
     note('d', { name: 'RIOJA' }),
@@ -25,13 +25,13 @@ WINE
 Grapes: Albariño, Loureiro
 Date tasted: 2027-01-05
 
-NOSE
-My comments:
-Smells like
+TASTING
+How does it smell?
+Like
 the sea
 
-PALATE
-Acidity: High
+VERDICT
+My rating: 4 stars
 `)
 })
 

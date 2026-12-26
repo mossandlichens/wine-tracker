@@ -96,7 +96,7 @@ test('changes on two devices are both kept', async (t) => {
 test('a note without a name waits on the device, and deleting it works offline', async (t) => {
   const server = new FakeServer(), store = make(server), note = blank()
   t.after(() => store.stop())
-  store.edit(note, { values: { acidity: 'High' }, grapes: [] })
+  store.edit(note, { values: { looks: 'Golden' }, grapes: [] })
   await store.flush()
   assert.equal(server.notes.size, 0)
   assert.equal(store.unsaved(), 1)

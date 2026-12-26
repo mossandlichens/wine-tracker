@@ -141,7 +141,7 @@ test('a stale save from another device is refused, but a repeated save is not', 
 test('bad notes are refused', async () => {
   const { owner } = await setup()
   const put = (values: object, grapes: unknown[] = []) => owner('PUT', `/api/notes/${randomUUID()}`, { ...note('x'), values, grapes })
-  for (const values of [{}, { name: '  ' }, { name: 'x', acidity: 'Huge' }, { name: 'x', nope: 'y' }, { name: 'x', tasted: '2027-02-31' }, { name: 'x', noseComments: 'a'.repeat(5001) }, { name: 5 }]) {
+  for (const values of [{}, { name: '  ' }, { name: 'x', rating: 'Huge' }, { name: 'x', nope: 'y' }, { name: 'x', tasted: '2027-02-31' }, { name: 'x', tastingComments: 'a'.repeat(40_001) }, { name: 5 }]) {
     assert.equal((await put(values)).status, 400, JSON.stringify(values).slice(0, 60))
   }
   assert.equal((await put({ name: 'x' }, [''])).status, 400)
@@ -151,7 +151,7 @@ test('bad notes are refused', async () => {
 test('a backup restores deleted notes without loss and leaves others alone', async () => {
   const { owner } = await setup()
   const [a, b] = [randomUUID(), randomUUID()]
-  await owner('PUT', `/api/notes/${a}`, { ...note('Chablis'), values: { name: 'Chablis', noseComments: 'Ça sent\nbon' }, grapes: ['Chardonnay'] })
+  await owner('PUT', `/api/notes/${a}`, { ...note('Chablis'), values: { name: 'Chablis', tastingComments: 'Ça sent\nbon' }, grapes: ['Chardonnay'] })
   await owner('PUT', `/api/notes/${b}`, note('Rioja'))
   const { body: backup } = await owner('GET', '/api/backup')
   await owner('DELETE', `/api/notes/${a}`)
@@ -241,9 +241,11 @@ test('a database from the first version is upgraded: accounts stay, open invitat
   const hash = (token: string) => createHash('sha256').update(token).digest('hex')
   add.run('1', hash('invited'), 'invite', 'Asha', null, Date.now() + 60_000)
   add.run('2', hash('reset'), 'reset', 'A', 'u', Date.now() + 60_000)
+  old.exec(`INSERT INTO notes VALUES ('u', '${randomUUID()}', 1, 'phone', '2027-01-01T00:00:00Z', '{"values":{"name":"Rioja","oldField":"plum"},"grapes":[]}')`)
   old.close()
   const app = await buildApp({ db: openDb(file), publicUrl: new URL(HOST) })
   assert.equal((await client(app)('POST', '/api/link', { token: 'invited' })).status, 404)
   const member = await join_(app, 'reset', 'x@example.com')
   assert.equal((await member('GET', '/api/me')).body.user.email, 'a@example.com')
+  assert.deepEqual((await member('GET', '/api/notes')).body.notes[0].values, { name: 'Rioja', tastingComments: 'old field: plum' })
 })
