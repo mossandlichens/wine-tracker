@@ -3,8 +3,16 @@ import nodemailer from 'nodemailer'
 export interface Message { subject: string; text: string }
 export type SendMail = (to: string, message: Message) => Promise<void>
 
-export function mailer(smtpUrl: string, from: string): { send: SendMail; check: () => Promise<unknown> } {
-  const transport = nodemailer.createTransport({ url: smtpUrl, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000 })
+export interface MailSettings { host: string; port: number; user?: string; password?: string; from: string }
+
+export function mailer({ host, port, user, password, from }: MailSettings): { send: SendMail; check: () => Promise<unknown> } {
+  const transport = nodemailer.createTransport({
+    host, port,
+    secure: port === 465,
+    requireTLS: !!user, // Never send a password over a connection that is not encrypted.
+    auth: user ? { user, pass: password } : undefined,
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000,
+  })
   return {
     send: async (to, message) => { await transport.sendMail({ from, to: { name: '', address: to }, ...message }) },
     check: () => transport.verify(),

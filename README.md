@@ -26,14 +26,16 @@ Each merge to `main` publishes a private image, `ghcr.io/mossandlichens/wine-tra
 
 If Caddy itself runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
 
-**Sending emails:** anyone can create an account by confirming their email address, or choose a new password. For this the app needs a mail server. Put its details in a file named `.env` next to `compose.yaml`, then run `docker compose up -d`:
+**Sending emails:** anyone can create an account by confirming their email address, or choose a new password. The app sends these emails from support@mossandlichens.com through Strato. Give it the password of that mailbox once, on the server:
 
 ```
-SMTP_URL='smtps://user:password@mail.example.com:465'
-MAIL_FROM='Wine Tracker <wine@example.com>'
+docker compose run --rm wine-tracker npm run set-mail-password
+docker compose up -d --force-recreate
 ```
 
-In the user name and password, write special characters the way web addresses do, such as `%40` for `@`. For port 587, use `smtp://…:587?requireTLS=true`. The log says at each start whether the mail server accepts the sign-in. Without these settings, only the owner has an account.
+The first command asks for the password without showing it, sends a test email to the mailbox itself, and saves the password only if that worked. Run both again whenever the password changes. Without a password, only the owner has an account.
+
+The password is stored encrypted in the `wine-tracker-data` volume. Its key is in a separate volume, `wine-tracker-key`, so a backup of the data does not give the password away. Never back up both to the same place. The app has to decrypt the password by itself, so this does not protect it from someone who controls the server.
 
 **Updating:** `docker compose pull && docker compose up -d`
 

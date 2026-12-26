@@ -44,7 +44,7 @@ function startMailServer(): Promise<number> {
 test.beforeEach(async () => {
   const mailPort = await startMailServer()
   server = spawn(process.execPath, ['server/main.ts'], {
-    env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL_, DATA_DIR: mkdtempSync(join(tmpdir(), 'wt-e2e-')), SMTP_URL: `smtp://127.0.0.1:${mailPort}`, MAIL_FROM: 'Wine Tracker <wine@example.com>' },
+    env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL_, DATA_DIR: mkdtempSync(join(tmpdir(), 'wt-e2e-')), SMTP_HOST: '127.0.0.1', SMTP_PORT: String(mailPort), SMTP_USER: '', MAIL_FROM: 'Wine Tracker <wine@example.com>' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   serverLog = ''

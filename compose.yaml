@@ -4,13 +4,16 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://apps.mossandlichens.com/wine-tracker/
-      # Set both in a file named .env next to this one. Without them, no emails are sent.
-      SMTP_URL: ${SMTP_URL:-}
-      MAIL_FROM: ${MAIL_FROM:-}
+      SMTP_HOST: smtp.strato.de
+      SMTP_PORT: "465"
+      SMTP_USER: support@mossandlichens.com
     ports:
       # Only this machine can reach it. Caddy passes requests on.
       - "127.0.0.1:3000:3000"
     volumes:
       - wine-tracker-data:/data
+      # Unlocks the mail password, which is stored encrypted in wine-tracker-data.
+      - wine-tracker-key:/key
 volumes:
+  wine-tracker-key:
   wine-tracker-data:
