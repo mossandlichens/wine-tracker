@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fieldsFor, SECTIONS, type Note, type Values } from '../shared/note.ts'
+import { distinct, EMPTY_QUERY, searchNotes } from '../shared/search.ts'
+
+let n = 0
+const note = (values: Values, grapes: string[] = []): Note => ({ id: String(++n), rev: 1, createdAt: `2027-01-01T00:00:0${n}Z`, values, grapes })
+const notes = [
+  note({ name: 'Provence', type: 'Rosé', country: 'France', region: 'Provence', tasted: '2027-01-01', nosePrimary: 'strawberry', quality: 'Good' }, ['Grenache']),
+  note({ name: 'Rías Baixas', type: 'White', country: 'Spain', tasted: '2027-01-03', palateComments: 'Salty and fresh', acidity: 'High', quality: 'Very good' }, ['Albariño']),
+  note({ name: 'Rioja', type: 'Red', country: 'Spain', region: 'Rioja', tasted: '2027-01-02', nosePrimary: 'strawberry, plum' }, ['Tempranillo', 'Grenache']),
+]
+const names = (q: Partial<typeof EMPTY_QUERY>) => searchNotes(notes, { ...EMPTY_QUERY, ...q }).map((x) => x.values.name)
+
+test('shows the newest tasting first', () => assert.deepEqual(names({}), ['Rías Baixas', 'Rioja', 'Provence']))
+test('ignores capitals and accents', () => {
+  assert.deepEqual(names({ text: 'ROSE' }), ['Provence'])
+  assert.deepEqual(names({ text: 'rias albarino' }), ['Rías Baixas'])
+})
+test('needs every word, in any field', () => {
+  assert.deepEqual(names({ text: 'strawberry plum' }), ['Rioja'])
+  assert.deepEqual(names({ text: 'salty' }), ['Rías Baixas'], 'comments')
+  assert.deepEqual(names({ text: 'strawberry nothing' }), [])
+})
+test('filters combine with each other and with text', () => {
+  assert.deepEqual(names({ place: 'Spain' }), ['Rías Baixas', 'Rioja'])
+  assert.deepEqual(names({ place: 'Rioja' }), ['Rioja'])
+  assert.deepEqual(names({ grape: 'Grenache', text: 'plum' }), ['Rioja'])
+  assert.deepEqual(names({ quality: 'Good', type: 'Rosé' }), ['Provence'])
+})
+test('distinct merges spellings', () => assert.deepEqual(distinct(['Rosé', 'rose', '', undefined, 'Albariño ']), ['Albariño', 'Rosé']))
+
+test('field names are unique, and mousse and colour follow the type of wine', () => {
+  const ids = SECTIONS.flatMap((s) => s.fields.map((f) => f.id))
+  assert.equal(new Set(ids).size, ids.length)
+  const palate = SECTIONS.find((s) => s.id === 'palate')!
+  const look = SECTIONS.find((s) => s.id === 'look')!
+  const has = (v: Values) => fieldsFor(palate, v).some((f) => f.id === 'mousse')
+  assert.equal(has({ type: 'Red' }), false)
+  assert.equal(has({ type: 'Sparkling' }), true)
+  const colours = (v: Values) => fieldsFor(look, v).find((f) => f.id === 'colour')!.options
+  assert.deepEqual(colours({ type: 'Rosé' }), ['Pink', 'Salmon', 'Orange'])
+  assert.deepEqual(colours({ type: 'Rosé', colour: 'Ruby' }), ['Pink', 'Salmon', 'Orange', 'Ruby'])
+})
+test('every section ends with a comments box', () => {
+  for (const s of SECTIONS) assert.equal(s.fields.at(-1)!.label, 'My comments')
+})

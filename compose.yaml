@@ -1,0 +1,13 @@
+services:
+  wine-tracker:
+    image: ghcr.io/mossandlichens/wine-tracker:latest
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://apps.mossandlichens.com/wine-tracker/
+    ports:
+      # Only this machine can reach it. Caddy passes requests on.
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - wine-tracker-data:/data
+volumes:
+  wine-tracker-data:
