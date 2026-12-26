@@ -12,7 +12,7 @@ export interface User {
   isOwner: boolean
 }
 interface UserRow { id: string; email: string; name: string; password: string; is_owner: number; disabled: number }
-export interface LinkRow { id: string; kind: 'owner' | 'invite' | 'reset'; label: string; user_id: string | null; expires_at: number }
+export interface LinkRow { id: string; kind: 'owner' | 'invite' | 'reset'; label: string; email: string | null; user_id: string | null; expires_at: number }
 
 const toUser = (r: UserRow): User => ({ id: r.id, email: r.email, name: r.name, isOwner: r.is_owner === 1 })
 // Only hashes of tokens are stored, so a copy of the database cannot be used to sign in.
@@ -63,7 +63,7 @@ export function sessionUser(db: Db, token: string | undefined): User | null {
 export function createLink(db: Db, kind: LinkRow['kind'], label: string, userId: string | null = null): string {
   const token = newToken()
   transaction(db, () => {
-    db.prepare('DELETE FROM links WHERE expires_at < ?').run(Date.now())
+    db.prepare('DELETE FROM links WHERE expires_at < ? AND email IS NULL').run(Date.now())
     // A new owner or reset link replaces the earlier one.
     if (kind === 'owner') db.prepare("DELETE FROM links WHERE kind = 'owner'").run()
     if (kind === 'reset') db.prepare("DELETE FROM links WHERE kind = 'reset' AND user_id = ?").run(userId)
@@ -71,6 +71,29 @@ export function createLink(db: Db, kind: LinkRow['kind'], label: string, userId:
       .run(randomUUID(), hashToken(token), kind, label, userId, Date.now() + LINK_DAYS * DAY)
   })
   return token
+}
+/**
+ * Invites an email address, or renews the link of an earlier invitation. The invitation itself
+ * stays until it is used or withdrawn, so an invited person can always ask for a new link.
+ */
+export function inviteEmail(db: Db, address: string, name: string): string {
+  const email = cleanEmail(address)
+  const token = newToken()
+  transaction(db, () => {
+    if (accountStatus(db, email)) throw new AuthError('That email address already has an account.')
+    db.prepare("DELETE FROM links WHERE kind = 'invite' AND email = ?").run(email)
+    db.prepare("INSERT INTO links (id, token_hash, kind, label, email, expires_at) VALUES (?, ?, 'invite', ?, ?, ?)")
+      .run(randomUUID(), hashToken(token), name, email, Date.now() + LINK_DAYS * DAY)
+  })
+  return token
+}
+export function invitedName(db: Db, address: string): string | null {
+  const row = db.prepare("SELECT label FROM links WHERE kind = 'invite' AND email = ?").get(cleanEmail(address)) as { label: string } | undefined
+  return row?.label ?? null
+}
+export function accountStatus(db: Db, address: string): 'active' | 'disabled' | null {
+  const row = db.prepare('SELECT disabled FROM users WHERE email = ?').get(cleanEmail(address)) as { disabled: number } | undefined
+  return row ? (row.disabled ? 'disabled' : 'active') : null
 }
 export function findLink(db: Db, token: string): LinkRow | null {
   return (db.prepare('SELECT * FROM links WHERE token_hash = ? AND expires_at > ?').get(hashToken(token), Date.now()) as LinkRow | undefined) ?? null
@@ -92,7 +115,8 @@ export async function redeemLink(db: Db, token: string, input: { name: string; e
       if (changed.changes === 0) throw new AuthError('This account no longer has access.')
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id)
     } else {
-      const email = cleanEmail(input.email)
+      // An invitation for one address makes an account for that address only.
+      const email = link.email ?? cleanEmail(input.email)
       if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError('That email address already has an account.')
       id = randomUUID()
       db.prepare('INSERT INTO users (id, email, name, password, is_owner, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -107,8 +131,8 @@ export function listMembers(db: Db) {
   return rows.map((r) => ({ ...toUser(r), disabled: r.disabled === 1 }))
 }
 export function listInvitations(db: Db) {
-  const rows = db.prepare("SELECT * FROM links WHERE kind = 'invite' AND expires_at > ? ORDER BY expires_at").all(Date.now()) as unknown as LinkRow[]
-  return rows.map((r) => ({ id: r.id, label: r.label, expiresAt: r.expires_at }))
+  const rows = db.prepare("SELECT * FROM links WHERE kind = 'invite' AND (email IS NOT NULL OR expires_at > ?) ORDER BY expires_at").all(Date.now()) as unknown as LinkRow[]
+  return rows.map((r) => ({ id: r.id, label: r.label, email: r.email, expiresAt: r.expires_at }))
 }
 export function setAccess(db: Db, userId: string, allowed: boolean): boolean {
   return transaction(db, () => {

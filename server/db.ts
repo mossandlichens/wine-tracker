@@ -35,6 +35,9 @@ const MIGRATIONS = [`
     data TEXT NOT NULL,
     PRIMARY KEY (user_id, id)
   ) STRICT;
+`, `
+  ALTER TABLE links ADD COLUMN email TEXT;
+  CREATE UNIQUE INDEX links_invited_email ON links (email) WHERE kind = 'invite';
 `]
 
 export function openDb(file: string): Db {

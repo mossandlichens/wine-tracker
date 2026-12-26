@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,13 +8,14 @@ import type { FastifyInstance, InjectOptions } from 'fastify'
 import { buildApp } from '../server/app.ts'
 import { createLink } from '../server/auth.ts'
 import { openDb } from '../server/db.ts'
+import type { SendMail } from '../server/mail.ts'
 
 const PASSWORD = 'correct horse battery'
 const HOST = 'https://example.test/wine-tracker/'
 
-async function setup(webRoot?: string) {
+async function setup(webRoot?: string, sendMail?: SendMail) {
   const db = openDb(':memory:')
-  const app = await buildApp({ db, publicUrl: new URL(HOST), webRoot })
+  const app = await buildApp({ db, publicUrl: new URL(HOST), webRoot, sendMail })
   const owner = await join_(app, createLink(db, 'owner', 'Owner'), 'owner@example.com')
   return { db, app, owner }
 }
@@ -33,7 +34,7 @@ async function join_(app: FastifyInstance, token: string, email: string): Promis
   return client(app, header.split(';')[0])
 }
 async function invite(app: FastifyInstance, owner: Call, email: string) {
-  const { body } = await owner('POST', '/api/invitations', { label: email })
+  const { body } = await owner('POST', '/api/invitations', { name: 'Test', email })
   const token = body.url.split('#/link/')[1]
   return { token, call: await join_(app, token, email) }
 }
@@ -46,11 +47,11 @@ test('every members-only address refuses people who are not signed in', async ()
   const calls: [InjectOptions['method'], string, object?][] = [
     ['GET', '/api/notes'], ['PUT', `/api/notes/${id}`, note('x')], ['DELETE', `/api/notes/${id}`],
     ['GET', '/api/backup'], ['POST', '/api/backup', {}],
-    ['GET', '/api/members'], ['POST', '/api/invitations', { label: 'x' }], ['DELETE', `/api/invitations/${id}`],
+    ['GET', '/api/members'], ['POST', '/api/invitations', { name: 'x', email: 'x@example.com' }], ['DELETE', `/api/invitations/${id}`],
     ['PUT', `/api/members/${id}/access`, { allowed: true }], ['POST', `/api/members/${id}/reset-link`],
   ]
   for (const [method, url, payload] of calls) assert.equal((await stranger(method, url, payload)).status, 401, `${method} ${url}`)
-  assert.deepEqual((await stranger('GET', '/api/me')).body, { user: null })
+  assert.deepEqual((await stranger('GET', '/api/me')).body, { user: null, emailSignUp: false })
 })
 
 test('the app files are only sent to members, however the path is written', async () => {
@@ -74,19 +75,19 @@ test('an invitation works once, and only the owner can invite', async () => {
   const { token, call: member } = await invite(app, owner, 'a@example.com')
   const again = await client(app)('POST', '/api/link/use', { token, email: 'b@example.com', name: 'B', password: PASSWORD })
   assert.equal(again.status, 404)
-  assert.equal((await member('POST', '/api/invitations', { label: 'x' })).status, 403)
+  assert.equal((await member('POST', '/api/invitations', { name: 'x', email: 'x@example.com' })).status, 403)
   assert.equal((await member('GET', '/api/members')).status, 403)
 })
 
 test('a revoked or expired invitation no longer works', async () => {
   const { app, db, owner } = await setup()
   const use = (url: string) => client(app)('POST', '/api/link', { token: url.split('#/link/')[1] })
-  const first = (await owner('POST', '/api/invitations', { label: 'x' })).body.url
+  const first = (await owner('POST', '/api/invitations', { name: 'x', email: 'x@example.com' })).body.url
   assert.equal((await use(first)).status, 200)
   const { invitations } = (await owner('GET', '/api/members')).body
   await owner('DELETE', `/api/invitations/${invitations[0].id}`)
   assert.equal((await use(first)).status, 404)
-  const second = (await owner('POST', '/api/invitations', { label: 'y' })).body.url
+  const second = (await owner('POST', '/api/invitations', { name: 'y', email: 'y@example.com' })).body.url
   db.prepare('UPDATE links SET expires_at = 1').run()
   assert.equal((await use(second)).status, 404)
 })
@@ -180,4 +181,85 @@ test('changes need the app\'s own header, and the address works with and without
   assert.equal((await app.inject('/wine-tracker/api/health')).statusCode, 200)
   assert.equal((await app.inject('/api/health')).statusCode, 200)
   assert.equal((await app.inject('/wine-tracker')).headers.location, '/wine-tracker/')
+})
+
+function mailbox() {
+  const sent: { to: string; subject: string; token?: string }[] = []
+  const send: SendMail = async (to, { subject, text }) => { sent.push({ to, subject, token: /#\/link\/([\w-]+)/.exec(text)?.[1] }) }
+  return { sent, send }
+}
+
+test('an invited person creates an account by email, for the invited address only', async () => {
+  const { sent, send } = mailbox()
+  const { app, owner } = await setup(undefined, send)
+  assert.deepEqual((await owner('POST', '/api/invitations', { name: 'Asha', email: ' Asha@Example.com' })).body, { sent: true })
+  const stranger = client(app)
+  assert.deepEqual((await stranger('POST', '/api/sign-up', { email: 'asha@example.com' })).body, { ok: true })
+  assert.deepEqual(sent.map((m) => m.to), ['asha@example.com', 'asha@example.com'])
+  assert.equal((await stranger('POST', '/api/link', { token: sent[0]!.token })).status, 404, 'the newer link replaced it')
+  assert.deepEqual((await stranger('POST', '/api/link', { token: sent[1]!.token })).body, { kind: 'invite', label: 'Asha', email: 'asha@example.com' })
+  const member = await join_(app, sent[1]!.token!, 'someone-else@example.com')
+  assert.equal((await member('GET', '/api/me')).body.user.email, 'asha@example.com')
+  assert.deepEqual((await owner('GET', '/api/members')).body.invitations, [])
+  assert.equal((await owner('POST', '/api/invitations', { name: 'Asha', email: 'asha@example.com' })).status, 400)
+})
+
+test('asking for an account does not reveal who is invited or a member', async () => {
+  const { sent, send } = mailbox()
+  const { app } = await setup(undefined, send)
+  const ask = (email: string) => client(app)('POST', '/api/sign-up', { email })
+  assert.deepEqual((await ask('stranger@example.com')).body, { ok: true })
+  assert.equal(sent.length, 0)
+  assert.deepEqual((await ask('owner@example.com')).body, { ok: true })
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]!.token, undefined)
+  assert.equal((await ask('a@example.com,b@example.com')).status, 400)
+})
+
+test('an expired email invitation can be renewed, a withdrawn one cannot', async () => {
+  const { sent, send } = mailbox()
+  const { app, db, owner } = await setup(undefined, send)
+  const ask = () => client(app)('POST', '/api/sign-up', { email: 'a@example.com' })
+  await owner('POST', '/api/invitations', { name: 'A', email: 'a@example.com' })
+  db.prepare('UPDATE links SET expires_at = 1').run()
+  assert.equal((await client(app)('POST', '/api/link', { token: sent[0]!.token })).status, 404)
+  await ask()
+  assert.equal((await client(app)('POST', '/api/link', { token: sent[1]!.token })).status, 200)
+  const { invitations } = (await owner('GET', '/api/members')).body
+  assert.equal(invitations.length, 1)
+  await owner('DELETE', `/api/invitations/${invitations[0].id}`)
+  await ask()
+  assert.equal(sent.length, 2)
+})
+
+test('one address can only be sent a few emails an hour', async () => {
+  const { sent, send } = mailbox()
+  const { app, owner } = await setup(undefined, send)
+  await owner('POST', '/api/invitations', { name: 'A', email: 'a@example.com' })
+  const statuses = []
+  for (let i = 0; i < 4; i++) statuses.push((await client(app)('POST', '/api/sign-up', { email: 'A@example.com' })).status)
+  assert.deepEqual(statuses, [200, 200, 200, 429])
+  assert.equal(sent.length, 4)
+})
+
+test('without a working mail server the owner gets the link instead', async () => {
+  const none = await setup()
+  assert.equal((await client(none.app)('GET', '/api/me')).body.emailSignUp, false)
+  assert.equal((await client(none.app)('POST', '/api/sign-up', { email: 'a@example.com' })).status, 404)
+  const broken = await setup(undefined, async () => { throw new Error('refused') })
+  const { body } = await broken.owner('POST', '/api/invitations', { name: 'A', email: 'a@example.com' })
+  assert.equal(body.sent, false)
+  await join_(broken.app, body.url.split('#/link/')[1], 'a@example.com')
+})
+
+test('a database from the first version is upgraded, and its open invitation still works', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'wt-')), 'old.db')
+  const old = openDb(file)
+  old.exec('DROP INDEX links_invited_email; ALTER TABLE links DROP COLUMN email; PRAGMA user_version = 1')
+  const token = 'an-old-token'
+  old.prepare("INSERT INTO links (id, token_hash, kind, label, expires_at) VALUES ('1', ?, 'invite', 'Asha', ?)").run(createHash('sha256').update(token).digest('hex'), Date.now() + 60_000)
+  old.close()
+  const app = await buildApp({ db: openDb(file), publicUrl: new URL(HOST) })
+  const member = await join_(app, token, 'asha@example.com')
+  assert.equal((await member('GET', '/api/me')).body.user.email, 'asha@example.com')
 })

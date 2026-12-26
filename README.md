@@ -22,9 +22,18 @@ Each merge to `main` publishes a private image, `ghcr.io/mossandlichens/wine-tra
    ```
 
 3. Run `docker compose up -d`, then `docker compose logs`. The log shows a link for creating the owner's account. It works once. Until it is used, each restart prints a new one.
-4. Sign in and open **Account** to invite people.
+4. Sign in and open **Account** to invite people by email address.
 
 If Caddy itself runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
+
+**Sending emails:** the app emails invitations, and lets invited people ask for a new link under **Create account**. For this it needs a mail server. Put its details in a file named `.env` next to `compose.yaml`, then run `docker compose up -d`:
+
+```
+SMTP_URL='smtps://user:password@mail.example.com:465'
+MAIL_FROM='Wine Tracker <wine@example.com>'
+```
+
+In the user name and password, write special characters the way web addresses do, such as `%40` for `@`. For port 587, use `smtp://…:587?requireTLS=true`. The log says at each start whether the mail server accepts the sign-in. Without these settings, the app shows you the invitation links to send yourself.
 
 **Updating:** `docker compose pull && docker compose up -d`
 

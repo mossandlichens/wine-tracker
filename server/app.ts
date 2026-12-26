@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { parseNoteData } from '../shared/note.ts'
 import * as auth from './auth.ts'
 import type { Db } from './db.ts'
+import * as mail from './mail.ts'
 import * as notes from './notes.ts'
 
 export interface AppOptions {
@@ -11,6 +12,8 @@ export interface AppOptions {
   publicUrl: URL
   /** The built web app. Left out in tests that only use the API. */
   webRoot?: string
+  /** Sends an email. Without it, the owner passes invitation links on, and people cannot ask for one. */
+  sendMail?: mail.SendMail
   logger?: boolean
 }
 
@@ -19,7 +22,7 @@ const text = (max: number, min = 1) => ({ type: 'string', minLength: min, maxLen
 const body = (properties: Record<string, object>) => ({
   schema: { body: { type: 'object', required: Object.keys(properties), properties } },
 })
-const EMAIL = { ...text(200), pattern: '^\\s*[^\\s@]+@[^\\s@]+\\s*$' }
+const EMAIL = { ...text(200), pattern: '^\\s*[^\\s@,;:<>()"]+@[^\\s@,;:<>()"]+\\s*$' }
 const PASSWORD = text(200, 10)
 
 export function inviteUrl(publicUrl: URL, token: string): string {
@@ -27,7 +30,7 @@ export function inviteUrl(publicUrl: URL, token: string): string {
   return new URL(`#/link/${token}`, publicUrl).href
 }
 
-export async function buildApp({ db, publicUrl, webRoot, logger = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ db, publicUrl, webRoot, sendMail, logger = false }: AppOptions): Promise<FastifyInstance> {
   const base = publicUrl.pathname // always ends in /
   const app = Fastify({
     logger,
@@ -88,7 +91,7 @@ export async function buildApp({ db, publicUrl, webRoot, logger = false }: AppOp
   const perAccount = new auth.Throttle(10, 15 * 60_000)
   const perAddress = new auth.Throttle(50, 15 * 60_000)
 
-  app.get('/api/me', (req) => ({ user: userOf(req) }))
+  app.get('/api/me', (req) => ({ user: userOf(req), emailSignUp: !!sendMail }))
 
   app.post<{ Body: { email: string; password: string } }>('/api/sign-in', body({ email: text(200), password: text(200) }), async (req, reply) => {
     const account = `${req.ip} ${auth.cleanEmail(req.body.email)}`
@@ -110,7 +113,24 @@ export async function buildApp({ db, publicUrl, webRoot, logger = false }: AppOp
       perAddress.fail(req.ip)
       return fail(reply, 404, 'This link has been used or has expired. Ask for a new one.')
     }
-    return reply.send({ kind: link.kind, label: link.label })
+    return reply.send({ kind: link.kind, label: link.label, email: link.email })
+  })
+
+  // Each request counts, also a good one, so nobody can fill a mailbox from here.
+  const mailsTo = new auth.Throttle(3, 60 * 60_000)
+  const mailsFrom = new auth.Throttle(20, 60 * 60_000)
+  app.post<{ Body: { email: string } }>('/api/sign-up', body({ email: EMAIL }), (req, reply) => {
+    if (!sendMail) return fail(reply, 404, 'This app cannot send emails. Ask the owner for an invitation link.')
+    const email = auth.cleanEmail(req.body.email)
+    if (mailsTo.blocked(email) || mailsFrom.blocked(req.ip)) return fail(reply, 429, 'Too many attempts. Try again in an hour.')
+    mailsTo.fail(email)
+    mailsFrom.fail(req.ip)
+    const name = auth.invitedName(db, email)
+    const message = name !== null ? mail.confirmation(inviteUrl(publicUrl, auth.inviteEmail(db, email, name)))
+      : auth.accountStatus(db, email) === 'active' ? mail.alreadyMember(publicUrl.href) : null
+    // The answer is the same and does not wait for the email, so it does not reveal who is invited.
+    if (message) sendMail(email, message).catch((error: unknown) => req.log.error(error, 'The sign-up email could not be sent'))
+    return reply.send({ ok: true })
   })
 
   app.post<{ Body: { token: string; name: string; email: string; password: string } }>(
@@ -180,9 +200,17 @@ export async function buildApp({ db, publicUrl, webRoot, logger = false }: AppOp
         if (!me(req).isOwner) return fail(reply, 403, 'Only the owner can manage members.')
       })
       owner.get('/api/members', () => ({ members: auth.listMembers(db), invitations: auth.listInvitations(db) }))
-      owner.post<{ Body: { label: string } }>('/api/invitations', body({ label: { ...text(100), pattern: '\\S' } }), (req) => (
-        { url: inviteUrl(publicUrl, auth.createLink(db, 'invite', req.body.label.trim())) }
-      ))
+      owner.post<{ Body: { name: string; email: string } }>('/api/invitations', body({ name: { ...text(100), pattern: '\\S' }, email: EMAIL }), async (req) => {
+        const url = inviteUrl(publicUrl, auth.inviteEmail(db, req.body.email, req.body.name.trim()))
+        if (!sendMail) return { sent: false, url }
+        try {
+          await sendMail(auth.cleanEmail(req.body.email), mail.invitation(me(req).name, url))
+          return { sent: true }
+        } catch (error) {
+          req.log.error(error, 'The invitation email could not be sent')
+          return { sent: false, url }
+        }
+      })
       owner.delete<{ Params: { id: string } }>('/api/invitations/:id', (req) => {
         db.prepare("DELETE FROM links WHERE id = ? AND kind = 'invite'").run(req.params.id)
         return { ok: true }

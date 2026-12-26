@@ -1,19 +1,49 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { strFromU8, unzipSync } from 'fflate'
 
 const PORT = 3100
 const URL_ = `http://localhost:${PORT}/wine-tracker/`
 const PASSWORD = 'a long enough password'
 let server: ChildProcess
 let ownerLink = ''
+let mailServer: Server
+let mails: string[] = []
+
+// Just enough of a mail server to receive what the app sends.
+function startMailServer(): Promise<number> {
+  mails = []
+  mailServer = createServer((socket) => {
+    let data = ''
+    let inMessage = false
+    socket.write('220 test\r\n')
+    socket.on('data', (chunk) => {
+      data += chunk
+      for (;;) {
+        const end = data.indexOf(inMessage ? '\r\n.\r\n' : '\r\n')
+        if (end < 0) return
+        const part = data.slice(0, end)
+        data = data.slice(end + (inMessage ? 5 : 2))
+        if (inMessage) mails.push(part.replaceAll('=\r\n', '').replaceAll('=3D', '='))
+        const starts = !inMessage && part === 'DATA'
+        inMessage = starts
+        socket.write(starts ? '354 go on\r\n' : part === 'QUIT' ? '221 bye\r\n' : '250 ok\r\n')
+      }
+    })
+    socket.on('error', () => {})
+  })
+  return new Promise((resolve) => mailServer.listen(0, '127.0.0.1', () => resolve((mailServer.address() as { port: number }).port)))
+}
 
 // A fresh server and database for each test, run the way the Docker image runs it.
 test.beforeEach(async () => {
+  const mailPort = await startMailServer()
   server = spawn(process.execPath, ['server/main.ts'], {
-    env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL_, DATA_DIR: mkdtempSync(join(tmpdir(), 'wt-e2e-')) },
+    env: { ...process.env, PORT: String(PORT), PUBLIC_URL: URL_, DATA_DIR: mkdtempSync(join(tmpdir(), 'wt-e2e-')), SMTP_URL: `smtp://127.0.0.1:${mailPort}`, MAIL_FROM: 'Wine Tracker <wine@example.com>' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   let out = ''
@@ -30,12 +60,15 @@ test.afterEach(async () => {
   const stopped = new Promise((r) => server.once('exit', r))
   server.kill()
   await stopped
+  mailServer.close()
 })
 
 async function createAccount(page: Page, link: string, name: string, email: string) {
   await page.goto(link)
   await page.getByLabel('Your name').fill(name)
-  await page.getByLabel('Email address').fill(email)
+  const address = page.getByLabel('Email address')
+  if (await address.isEditable()) await address.fill(email)
+  await expect(address).toHaveValue(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { name: 'Tasting notes' })).toBeVisible()
@@ -107,8 +140,10 @@ test('strangers see only the sign-in page, and removing a member locks them out'
   await page.getByRole('link', { name: 'All notes' }).click()
   await page.getByRole('link', { name: 'Account' }).click()
   await page.getByLabel('Name of the person to invite').fill('Asha')
+  await page.getByLabel('Email address to invite').fill('asha@example.com')
   await page.getByRole('button', { name: 'Invite' }).click()
-  const link = await page.getByLabel('Link to send').inputValue()
+  await expect(page.getByText('An invitation is on its way to asha@example.com.')).toBeVisible()
+  expect(mails).toHaveLength(1)
   await page.screenshot({ path: 'test-results/6-members.png' })
 
   const other = await browser.newContext()
@@ -120,6 +155,18 @@ test('strangers see only the sign-in page, and removing a member locks them out'
   expect(requested.filter((u) => u.includes('/members/'))).toEqual([])
   await guest.screenshot({ path: 'test-results/7-sign-in.png' })
 
+  await guest.getByRole('link', { name: 'Create account' }).click()
+  await guest.getByLabel('Email address').fill('asha@example.com')
+  await guest.screenshot({ path: 'test-results/8-create-account.png' })
+  await guest.getByRole('button', { name: 'Send me the link' }).click()
+  await expect(guest.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await guest.screenshot({ path: 'test-results/9-check-email.png' })
+  await expect.poll(() => mails.length).toBe(2)
+  expect(mails[1]).toContain('To: asha@example.com')
+  const link = /http\S+#\/link\/\S+/.exec(mails[1]!)![0]
+  await guest.goto(link)
+  await expect(guest.getByLabel('Email address')).toHaveValue('asha@example.com')
+  await guest.screenshot({ path: 'test-results/10-finish-account.png' })
   await createAccount(guest, link, 'Asha', 'asha@example.com')
   await expect(guest.getByText('No tasting notes yet')).toBeVisible()
   await guest.getByRole('link', { name: 'Account' }).click()
@@ -147,15 +194,18 @@ test('a lost connection does not lose the note', async ({ page, context }) => {
   await expect(page.getByLabel('My comments')).toHaveValue('Written in a cellar')
 })
 
-test('backup, delete, restore, and sign out and in again', async ({ page }) => {
+test('export as zip, delete, restore, and sign out and in again', async ({ page }) => {
   await createAccount(page, ownerLink, 'Ranjith', 'owner@example.com')
   await addNote(page, 'Chablis')
   await page.getByRole('link', { name: 'All notes' }).click()
   await page.getByRole('link', { name: 'Account' }).click()
   const downloading = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download backup' }).click()
+  await page.getByRole('button', { name: 'Export as zip' }).click()
   const file = await (await downloading).path()
-  expect(JSON.parse(readFileSync(file, 'utf8')).notes[0].values.name).toBe('Chablis')
+  const files = unzipSync(readFileSync(file))
+  const [textFile] = Object.keys(files).filter((name) => /^notes\/\d{4}-\d\d-\d\d Chablis\.txt$/.test(name))
+  expect(strFromU8(files[textFile!]!)).toContain('Chablis')
+  await page.screenshot({ path: 'test-results/11-export.png' })
 
   await page.getByRole('link', { name: 'All notes' }).click()
   await page.getByRole('link', { name: /Chablis/ }).click()
@@ -164,7 +214,7 @@ test('backup, delete, restore, and sign out and in again', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete this note' }).click()
   await expect(page.getByText('No tasting notes yet')).toBeVisible()
   await page.getByRole('link', { name: 'Account' }).click()
-  await page.getByLabel('Restore from file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: readFileSync(file) })
+  await page.getByLabel('Restore from file').setInputFiles({ name: 'notes.zip', mimeType: 'application/zip', buffer: readFileSync(file) })
   await expect(page.getByText('1 note restored')).toBeVisible()
 
   await page.getByRole('button', { name: 'Sign out' }).click()
