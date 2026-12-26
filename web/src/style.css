@@ -63,7 +63,6 @@ nav button[aria-current] { color: var(--green); font-weight: 700; box-shadow: in
 .picks button[aria-pressed='true'] { background: var(--green); border-color: var(--green); color: #fff; }
 .add { display: flex; gap: 8px; }
 .add button { flex-shrink: 0; min-height: 46px; }
-.add.invite { flex-direction: column; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips li { display: flex; align-items: center; padding-left: 12px; border-radius: 8px; background: #e3ebe6; font-size: 14px; font-weight: 500; }
 .chips button { width: 44px; height: 44px; border: 0; background: none; font-size: 20px; }
@@ -84,7 +83,7 @@ nav button[aria-current] { color: var(--green); font-weight: 700; box-shadow: in
 
 section { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 section > * { max-width: 100%; }
-section form, .invite-link, .people { width: 100%; }
+.send-link, .people { width: 100%; }
 .actions { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.invite-link { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--green); border-radius: 10px; background: #fff; font-size: 14px; line-height: 20px; }
+.send-link { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--green); border-radius: 10px; background: #fff; font-size: 14px; line-height: 20px; }
 .people li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }

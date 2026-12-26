@@ -11,15 +11,11 @@ export function mailer(smtpUrl: string, from: string): { send: SendMail; check: 
   }
 }
 
-export const invitation = (from: string, url: string): Message => ({
-  subject: 'Your invitation to Wine Tracker',
-  text: `Hello,\n\n${from} has invited you to Wine Tracker, an app for tasting notes. Open this link to create your account:\n\n${url}\n\nThe link works once, within 7 days. If you did not expect this, you can ignore this email.\n`,
-})
 export const confirmation = (url: string): Message => ({
   subject: 'Create your Wine Tracker account',
   text: `Hello,\n\nOpen this link to confirm your email address and create your Wine Tracker account:\n\n${url}\n\nThe link works once, within 7 days. If you did not ask for this, you can ignore this email.\n`,
 })
-export const alreadyMember = (url: string): Message => ({
-  subject: 'You already have a Wine Tracker account',
-  text: `Hello,\n\nSomeone, probably you, asked for a new Wine Tracker account with this email address. You already have one. Sign in here:\n\n${url}\n\nIf you have forgotten your password, ask the owner of the app for a reset link.\n`,
+export const passwordReset = (appUrl: string, url: string): Message => ({
+  subject: 'Your Wine Tracker account',
+  text: `Hello,\n\nYou have a Wine Tracker account with this email address. Sign in here:\n\n${appUrl}\n\nIf you have forgotten your password, choose a new one with this link:\n\n${url}\n\nThe link works once, within 7 days. If you did not ask for this, you can ignore this email.\n`,
 })

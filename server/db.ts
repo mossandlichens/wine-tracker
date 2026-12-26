@@ -36,8 +36,17 @@ const MIGRATIONS = [`
     PRIMARY KEY (user_id, id)
   ) STRICT;
 `, `
-  ALTER TABLE links ADD COLUMN email TEXT;
-  CREATE UNIQUE INDEX links_invited_email ON links (email) WHERE kind = 'invite';
+  ALTER TABLE links RENAME TO old_links;
+  CREATE TABLE links (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('owner', 'sign-up', 'reset')),
+    label TEXT NOT NULL,
+    user_id TEXT REFERENCES users(id),
+    expires_at INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO links SELECT * FROM old_links WHERE kind IN ('owner', 'reset');
+  DROP TABLE old_links;
 `]
 
 export function openDb(file: string): Db {

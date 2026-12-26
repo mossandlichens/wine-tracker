@@ -12,7 +12,7 @@ export interface AppOptions {
   publicUrl: URL
   /** The built web app. Left out in tests that only use the API. */
   webRoot?: string
-  /** Sends an email. Without it, the owner passes invitation links on, and people cannot ask for one. */
+  /** Sends an email. Without it, nobody can create an account except the owner. */
   sendMail?: mail.SendMail
   logger?: boolean
 }
@@ -25,7 +25,7 @@ const body = (properties: Record<string, object>) => ({
 const EMAIL = { ...text(200), pattern: '^\\s*[^\\s@,;:<>()"]+@[^\\s@,;:<>()"]+\\s*$' }
 const PASSWORD = text(200, 10)
 
-export function inviteUrl(publicUrl: URL, token: string): string {
+export function linkUrl(publicUrl: URL, token: string): string {
   // After the #, so the token never reaches a server log.
   return new URL(`#/link/${token}`, publicUrl).href
 }
@@ -91,7 +91,7 @@ export async function buildApp({ db, publicUrl, webRoot, sendMail, logger = fals
   const perAccount = new auth.Throttle(10, 15 * 60_000)
   const perAddress = new auth.Throttle(50, 15 * 60_000)
 
-  app.get('/api/me', (req) => ({ user: userOf(req), emailSignUp: !!sendMail }))
+  app.get('/api/me', (req) => ({ user: userOf(req), canEmail: !!sendMail }))
 
   app.post<{ Body: { email: string; password: string } }>('/api/sign-in', body({ email: text(200), password: text(200) }), async (req, reply) => {
     const account = `${req.ip} ${auth.cleanEmail(req.body.email)}`
@@ -113,23 +113,24 @@ export async function buildApp({ db, publicUrl, webRoot, sendMail, logger = fals
       perAddress.fail(req.ip)
       return fail(reply, 404, 'This link has been used or has expired. Ask for a new one.')
     }
-    return reply.send({ kind: link.kind, label: link.label, email: link.email })
+    return reply.send({ kind: link.kind, label: link.label })
   })
 
   // Each request counts, also a good one, so nobody can fill a mailbox from here.
   const mailsTo = new auth.Throttle(3, 60 * 60_000)
   const mailsFrom = new auth.Throttle(20, 60 * 60_000)
-  app.post<{ Body: { email: string } }>('/api/sign-up', body({ email: EMAIL }), (req, reply) => {
-    if (!sendMail) return fail(reply, 404, 'This app cannot send emails. Ask the owner for an invitation link.')
+  // Sends a link to create an account, or to choose a new password if there is one already.
+  app.post<{ Body: { email: string } }>('/api/email-link', body({ email: EMAIL }), (req, reply) => {
+    if (!sendMail) return fail(reply, 404, 'This app cannot send emails. Ask the owner for help.')
     const email = auth.cleanEmail(req.body.email)
     if (mailsTo.blocked(email) || mailsFrom.blocked(req.ip)) return fail(reply, 429, 'Too many attempts. Try again in an hour.')
     mailsTo.fail(email)
     mailsFrom.fail(req.ip)
-    const name = auth.invitedName(db, email)
-    const message = name !== null ? mail.confirmation(inviteUrl(publicUrl, auth.inviteEmail(db, email, name)))
-      : auth.accountStatus(db, email) === 'active' ? mail.alreadyMember(publicUrl.href) : null
-    // The answer is the same and does not wait for the email, so it does not reveal who is invited.
-    if (message) sendMail(email, message).catch((error: unknown) => req.log.error(error, 'The sign-up email could not be sent'))
+    const member = auth.memberByEmail(db, email)
+    const message = !member ? mail.confirmation(linkUrl(publicUrl, auth.createLink(db, 'sign-up', email)))
+      : member.disabled ? null : mail.passwordReset(publicUrl.href, linkUrl(publicUrl, auth.createLink(db, 'reset', member.name, member.id)))
+    // The answer is the same and does not wait for the email, so it does not reveal who is a member.
+    if (message) sendMail(email, message).catch((error: unknown) => req.log.error(error, 'The email with a link could not be sent'))
     return reply.send({ ok: true })
   })
 
@@ -199,29 +200,14 @@ export async function buildApp({ db, publicUrl, webRoot, sendMail, logger = fals
       owner.addHook('onRequest', async (req, reply) => {
         if (!me(req).isOwner) return fail(reply, 403, 'Only the owner can manage members.')
       })
-      owner.get('/api/members', () => ({ members: auth.listMembers(db), invitations: auth.listInvitations(db) }))
-      owner.post<{ Body: { name: string; email: string } }>('/api/invitations', body({ name: { ...text(100), pattern: '\\S' }, email: EMAIL }), async (req) => {
-        const url = inviteUrl(publicUrl, auth.inviteEmail(db, req.body.email, req.body.name.trim()))
-        if (!sendMail) return { sent: false, url }
-        try {
-          await sendMail(auth.cleanEmail(req.body.email), mail.invitation(me(req).name, url))
-          return { sent: true }
-        } catch (error) {
-          req.log.error(error, 'The invitation email could not be sent')
-          return { sent: false, url }
-        }
-      })
-      owner.delete<{ Params: { id: string } }>('/api/invitations/:id', (req) => {
-        db.prepare("DELETE FROM links WHERE id = ? AND kind = 'invite'").run(req.params.id)
-        return { ok: true }
-      })
+      owner.get('/api/members', () => ({ members: auth.listMembers(db) }))
       owner.put<{ Params: { id: string }; Body: { allowed: boolean } }>('/api/members/:id/access', body({ allowed: { type: 'boolean' } }), (req, reply) => (
         auth.setAccess(db, req.params.id, req.body.allowed) ? reply.send({ ok: true }) : fail(reply, 404, 'This member cannot be changed.')
       ))
       owner.post<{ Params: { id: string } }>('/api/members/:id/reset-link', (req, reply) => {
         const member = auth.listMembers(db).find((m) => m.id === req.params.id && !m.disabled)
         if (!member) return fail(reply, 404, 'This member has no access.')
-        return reply.send({ url: inviteUrl(publicUrl, auth.createLink(db, 'reset', member.name, member.id)) })
+        return reply.send({ url: linkUrl(publicUrl, auth.createLink(db, 'reset', member.name, member.id)) })
       })
     })
 

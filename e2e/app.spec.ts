@@ -136,37 +136,34 @@ test('write a full note, reopen it, find it, change it and delete it', async ({ 
   await expect(page.getByText('1 note, newest first')).toBeVisible()
 })
 
-test('strangers see only the sign-in page, and removing a member locks them out', async ({ page, browser }) => {
+test('create an account by email, choose a new password, and lose access when removed', async ({ page, browser }) => {
   await createAccount(page, ownerLink, 'Ranjith', 'owner@example.com')
   await addNote(page, 'Owner wine')
   await page.getByRole('link', { name: 'All notes' }).click()
   await page.getByRole('link', { name: 'Account' }).click()
-  await page.getByLabel('Name of the person to invite').fill('Asha')
-  await page.getByLabel('Email address to invite').fill('asha@example.com')
-  await page.getByRole('button', { name: 'Invite' }).click()
-  await expect(page.getByText('An invitation is on its way to asha@example.com.')).toBeVisible()
-  expect(mails).toHaveLength(1)
-  await page.screenshot({ path: 'test-results/6-members.png' })
 
   const other = await browser.newContext()
   const guest = await other.newPage()
   const requested: string[] = []
   guest.on('request', (r) => requested.push(r.url()))
+  const askForLink = async (from: string, title: string) => {
+    await guest.getByRole('link', { name: from }).click()
+    await expect(guest.getByRole('heading', { name: title })).toBeVisible()
+    await guest.getByLabel('Email address').fill('asha@example.com')
+    await guest.screenshot({ path: `test-results/8-${title}.png` })
+    const before = mails.length
+    await guest.getByRole('button', { name: 'Send me the link' }).click()
+    await expect(guest.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    await guest.screenshot({ path: 'test-results/9-check-email.png' })
+    await expect.poll(() => mails.length).toBe(before + 1)
+    expect(mails.at(-1)).toContain('To: asha@example.com')
+    return /http\S+#\/link\/\S+/.exec(mails.at(-1)!)![0]
+  }
   await guest.goto(URL_)
   await expect(guest.getByRole('button', { name: 'Sign in' })).toBeVisible()
   expect(requested.filter((u) => u.includes('/members/'))).toEqual([])
   await guest.screenshot({ path: 'test-results/7-sign-in.png' })
-
-  await guest.getByRole('link', { name: 'Create account' }).click()
-  await expect(guest.getByRole('heading', { name: 'Create your account' })).toBeVisible()
-  await guest.getByLabel('Email address').fill('asha@example.com')
-  await guest.screenshot({ path: 'test-results/8-create-account.png' })
-  await guest.getByRole('button', { name: 'Send me the link' }).click()
-  await expect(guest.getByRole('heading', { name: 'Check your email' })).toBeVisible()
-  await guest.screenshot({ path: 'test-results/9-check-email.png' })
-  await expect.poll(() => mails.length).toBe(2)
-  expect(mails[1]).toContain('To: asha@example.com')
-  const link = /http\S+#\/link\/\S+/.exec(mails[1]!)![0]
+  const link = await askForLink('Create account', 'Create your account')
   await guest.goto(link)
   await expect(guest.getByLabel('Email address')).toHaveValue('asha@example.com')
   await guest.screenshot({ path: 'test-results/10-finish-account.png' })
@@ -174,8 +171,15 @@ test('strangers see only the sign-in page, and removing a member locks them out'
   await expect(guest.getByText('No tasting notes yet')).toBeVisible()
   await guest.getByRole('link', { name: 'Account' }).click()
   await expect(guest.getByRole('heading', { name: 'Members' })).toHaveCount(0)
+  await guest.getByRole('button', { name: 'Sign out' }).click()
+  await guest.goto(await askForLink('Forgotten your password?', 'Choose a new password'))
+  await guest.getByLabel('Password').fill('a different long password')
+  await guest.getByRole('button', { name: 'Save password' }).click()
+  await expect(guest.getByText('No tasting notes yet')).toBeVisible()
 
   await page.reload()
+  await expect(page.getByRole('button', { name: 'Remove access' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/6-members.png' })
   page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: 'Remove access' }).click()
   await expect(page.getByText('(no access)')).toBeVisible()

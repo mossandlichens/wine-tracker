@@ -1,11 +1,10 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { exportZip, readBackup } from '../../shared/export.ts'
 import { api, type User } from './api.ts'
 import type { NoteStore } from './store.ts'
 
 interface MemberList {
   members: (User & { disabled: boolean })[]
-  invitations: { id: string; label: string; email: string | null; expiresAt: number }[]
 }
 
 export function Members({ user, store, onSignedOut }: { user: User; store: NoteStore; onSignedOut: () => void }) {
@@ -76,45 +75,22 @@ export function Members({ user, store, onSignedOut }: { user: User; store: NoteS
 
 function ManageMembers({ attempt }: { attempt: (work: () => Promise<void>) => Promise<void> }) {
   const [list, setList] = useState<MemberList | null>(null)
-  const [sentTo, setSentTo] = useState('')
   const [link, setLink] = useState<{ url: string; text: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const refresh = async () => setList(await api<MemberList>('GET', 'members'))
   useEffect(() => { void attempt(refresh) }, [])
 
   const show = (url: string, text: string) => {
-    setSentTo('')
     setLink({ url, text })
     setCopied(false)
-  }
-  const invite = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const { name, email } = Object.fromEntries(new FormData(form)) as { name: string; email: string }
-    void attempt(async () => {
-      const { url } = await api<{ url?: string }>('POST', 'invitations', { name, email })
-      form.reset()
-      if (url) show(url, `No email was sent. Send this link to ${name} yourself. It works once, within 7 days.`)
-      else {
-        setLink(null)
-        setSentTo(email)
-      }
-      await refresh()
-    })
   }
   const copy = () => navigator.clipboard?.writeText(link!.url).then(() => setCopied(true), () => {})
 
   return (
     <section>
       <h2>Members</h2>
-      <form className="add invite" onSubmit={invite}>
-        <input name="name" aria-label="Name of the person to invite" placeholder="Name of the person" required maxLength={100} pattern=".*\S.*" />
-        <input name="email" type="email" aria-label="Email address to invite" placeholder="Email address" autoComplete="off" required maxLength={200} />
-        <button className="primary">Invite</button>
-      </form>
-      {sentTo && <p role="status">An invitation is on its way to {sentTo}.</p>}
       {link && (
-        <div className="invite-link">
+        <div className="send-link">
           <p>{link.text} It is only shown now.</p>
           <div className="add">
             <input readOnly aria-label="Link to send" value={link.url} onFocus={(e) => e.target.select()} />
@@ -135,12 +111,6 @@ function ManageMembers({ attempt }: { attempt: (work: () => Promise<void>) => Pr
                 }}>{m.disabled ? 'Give access back' : 'Remove access'}</button>
               </div>
             )}
-          </li>
-        ))}
-        {list?.invitations.map((i) => (
-          <li key={i.id}>
-            <div><strong>{i.label}</strong> (invited)<div className="quiet">{i.email ?? <>Until {new Date(i.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</>}</div></div>
-            <button className="link" onClick={() => attempt(async () => { await api('DELETE', `invitations/${i.id}`); await refresh() })}>Withdraw</button>
           </li>
         ))}
       </ul>
