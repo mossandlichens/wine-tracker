@@ -33,15 +33,15 @@ Run this in Bash, in the folder with `compose.yaml`:
 1. Make a random key, in a folder of its own:
 
    ```
-   sudo mkdir -p /etc/wine-tracker
+   sudo mkdir -p /etc/wine-tracker &&
    sudo openssl rand -hex -out /etc/wine-tracker/mail.key 32
    ```
 
 2. Type the mailbox password and encrypt it into `mail/mail-password.enc`. It is not shown, and does not end up in the shell's history:
 
    ```
-   sudo mkdir -p mail
    (
+     sudo mkdir -p mail
      IFS= read -rsp 'Mailbox password: ' PW; echo
      printf %s "$PW" | sudo openssl enc -aes-256-cbc -pbkdf2 -a -pass file:/etc/wine-tracker/mail.key -out mail/mail-password.enc
    )
@@ -50,14 +50,14 @@ Run this in Bash, in the folder with `compose.yaml`:
 3. Let only the app read both files. It runs as user 1000 in the container:
 
    ```
-   sudo chown 1000 /etc/wine-tracker/mail.key mail/mail-password.enc
+   sudo chown 1000 /etc/wine-tracker/mail.key mail/mail-password.enc &&
    sudo chmod 400 /etc/wine-tracker/mail.key mail/mail-password.enc
    ```
 
 4. Start the app with them, and send a test email to the mailbox itself:
 
    ```
-   docker compose up -d --force-recreate
+   docker compose up -d --force-recreate &&
    docker compose exec wine-tracker npm run test-mail
    ```
 
