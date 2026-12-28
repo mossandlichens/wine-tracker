@@ -1,4 +1,4 @@
-import type { Note, NoteData } from '../../shared/note.ts'
+import { fromEarlierVersion, type Note, type NoteData } from '../../shared/note.ts'
 import { ApiError } from './api.ts'
 
 type Call = <T>(method: string, path: string, body?: unknown) => Promise<T>
@@ -60,7 +60,7 @@ export class NoteStore {
     const prefix = this.#key('')
     const keys = Array.from({ length: this.#o.storage.length }, (_, i) => this.#o.storage.key(i)!).filter((k) => k.startsWith(prefix))
     for (const key of keys) {
-      const note = JSON.parse(this.#o.storage.getItem(key)!) as Note
+      const note = fromEarlierVersion(JSON.parse(this.#o.storage.getItem(key)!) as Note)
       this.#notes.set(note.id, note)
       this.#pending.add(note.id)
     }

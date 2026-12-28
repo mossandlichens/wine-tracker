@@ -12,7 +12,7 @@ export interface User {
   isOwner: boolean
 }
 interface UserRow { id: string; email: string; name: string; password: string; is_owner: number; disabled: number }
-export interface LinkRow { id: string; kind: 'owner' | 'invite' | 'reset'; label: string; user_id: string | null; expires_at: number }
+export interface LinkRow { id: string; kind: 'owner' | 'sign-up' | 'reset'; label: string; user_id: string | null; expires_at: number }
 
 const toUser = (r: UserRow): User => ({ id: r.id, email: r.email, name: r.name, isOwner: r.is_owner === 1 })
 // Only hashes of tokens are stored, so a copy of the database cannot be used to sign in.
@@ -60,17 +60,23 @@ export function sessionUser(db: Db, token: string | undefined): User | null {
   return row ? toUser(row) : null
 }
 
+/** The label is the email address for a sign-up link, and the member's name for a reset link. */
 export function createLink(db: Db, kind: LinkRow['kind'], label: string, userId: string | null = null): string {
   const token = newToken()
   transaction(db, () => {
     db.prepare('DELETE FROM links WHERE expires_at < ?').run(Date.now())
-    // A new owner or reset link replaces the earlier one.
+    // A new link replaces the earlier one of the same kind.
     if (kind === 'owner') db.prepare("DELETE FROM links WHERE kind = 'owner'").run()
+    if (kind === 'sign-up') db.prepare("DELETE FROM links WHERE kind = 'sign-up' AND label = ?").run(label)
     if (kind === 'reset') db.prepare("DELETE FROM links WHERE kind = 'reset' AND user_id = ?").run(userId)
     db.prepare('INSERT INTO links (id, token_hash, kind, label, user_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(randomUUID(), hashToken(token), kind, label, userId, Date.now() + LINK_DAYS * DAY)
   })
   return token
+}
+export function memberByEmail(db: Db, address: string): (User & { disabled: boolean }) | null {
+  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(cleanEmail(address)) as UserRow | undefined
+  return row ? { ...toUser(row), disabled: row.disabled === 1 } : null
 }
 export function findLink(db: Db, token: string): LinkRow | null {
   return (db.prepare('SELECT * FROM links WHERE token_hash = ? AND expires_at > ?').get(hashToken(token), Date.now()) as LinkRow | undefined) ?? null
@@ -79,7 +85,7 @@ export const hasOwner = (db: Db) => db.prepare('SELECT 1 FROM users WHERE is_own
 
 export class AuthError extends Error {}
 
-/** Uses up an invitation or reset link. Returns the member it belongs to. */
+/** Uses up a link. Returns the member it belongs to. */
 export async function redeemLink(db: Db, token: string, input: { name: string; email: string; password: string }): Promise<User> {
   const password = await hashPassword(input.password)
   return transaction(db, () => {
@@ -92,7 +98,8 @@ export async function redeemLink(db: Db, token: string, input: { name: string; e
       if (changed.changes === 0) throw new AuthError('This account no longer has access.')
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id)
     } else {
-      const email = cleanEmail(input.email)
+      // Only the address that received the sign-up link is confirmed, so the account is for that one.
+      const email = link.kind === 'sign-up' ? link.label : cleanEmail(input.email)
       if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new AuthError('That email address already has an account.')
       id = randomUUID()
       db.prepare('INSERT INTO users (id, email, name, password, is_owner, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -105,10 +112,6 @@ export async function redeemLink(db: Db, token: string, input: { name: string; e
 export function listMembers(db: Db) {
   const rows = db.prepare('SELECT * FROM users ORDER BY created_at').all() as unknown as UserRow[]
   return rows.map((r) => ({ ...toUser(r), disabled: r.disabled === 1 }))
-}
-export function listInvitations(db: Db) {
-  const rows = db.prepare("SELECT * FROM links WHERE kind = 'invite' AND expires_at > ? ORDER BY expires_at").all(Date.now()) as unknown as LinkRow[]
-  return rows.map((r) => ({ id: r.id, label: r.label, expiresAt: r.expires_at }))
 }
 export function setAccess(db: Db, userId: string, allowed: boolean): boolean {
   return transaction(db, () => {

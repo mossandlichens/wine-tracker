@@ -1,4 +1,4 @@
-import { parseNoteData, type Note, type NoteData } from '../shared/note.ts'
+import { fromEarlierVersion, parseNoteData, type Note, type NoteData } from '../shared/note.ts'
 import { transaction, type Db } from './db.ts'
 
 interface NoteRow { id: string; rev: number; client: string; created_at: string; data: string }
@@ -62,7 +62,7 @@ export function importNotes(db: Db, userId: string, input: unknown): { added: nu
   const notes = backup.notes.map((n, i) => {
     if (!isId(n?.id) || !isTime(n.createdAt)) throw new Error(`Note ${i + 1} in this file is damaged.`)
     try {
-      return { id: n.id, createdAt: n.createdAt, data: JSON.stringify(parseNoteData(n)) }
+      return { id: n.id, createdAt: n.createdAt, data: JSON.stringify(parseNoteData(n.values ? fromEarlierVersion(n) : n)) }
     } catch (e) {
       throw new Error(`Note ${i + 1} in this file: ${(e as Error).message}`)
     }

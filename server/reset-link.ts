@@ -1,5 +1,5 @@
 // Prints a link for choosing a new password. For an owner who can no longer sign in.
-import { inviteUrl } from './app.ts'
+import { linkUrl } from './app.ts'
 import { cleanEmail, createLink, listMembers } from './auth.ts'
 import { openDataDb, publicUrl } from './config.ts'
 
@@ -9,4 +9,4 @@ if (!member) {
   console.error('Give the email address of a member who has access: npm run reset-link -- name@example.com')
   process.exit(1)
 }
-console.log(inviteUrl(publicUrl, createLink(db, 'reset', member.name, member.id)))
+console.log(linkUrl(publicUrl, createLink(db, 'reset', member.name, member.id)))
