@@ -3,5 +3,5 @@ dist/
 data/
 test-results/
 playwright-report/
-key/
-mail/
+.env
+mail-password.enc

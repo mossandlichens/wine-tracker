@@ -1,0 +1,21 @@
+services:
+  wine-tracker:
+    image: ghcr.io/mossandlichens/wine-tracker:latest
+    restart: unless-stopped
+    # The web address, the mail settings and the mail key. Start from .env.example.
+    env_file: .env
+    ports:
+      # Only this machine can reach it. Caddy passes requests on.
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - wine-tracker-data:/data
+      # The encrypted mail password. The README says how to make it.
+      - type: bind
+        source: ./mail-password.enc
+        target: /app/mail-password.enc
+        read_only: true
+        bind:
+          # Say that the file is missing, instead of making an empty folder in its place.
+          create_host_path: false
+volumes:
+  wine-tracker-data:

@@ -7,6 +7,6 @@ test
 e2e
 test-results
 playwright-report
-key
-mail
+.env
+mail-password.enc
 docs
