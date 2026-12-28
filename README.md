@@ -96,11 +96,7 @@ You need a Linux server with Docker, and a web server with HTTPS, such as [Caddy
 
 #### 1. Get the image
 
-Each merge to `main` publishes the image `ghcr.io/mossandlichens/wine-tracker`. It is private. Sign in with a GitHub token that has the `read:packages` permission:
-
-```
-docker login ghcr.io
-```
+Each merge to `main` publishes the image `ghcr.io/mossandlichens/wine-tracker`. It is public, so you do not need to sign in. Docker gets it when you start the app in step 3.
 
 Or build the image on the server, in the folder with the code:
 
