@@ -1,41 +1,159 @@
 # Wine Tracker
 
-An app for tasting notes. Members write down the wines they taste, in plain words, and search them later.
+Wine Tracker is a small web app for your wine notes. Write down each wine you taste, in your own words. Later, search your notes to find it again.
 
-- Spec: [Confluence](https://mossandlichens.atlassian.net/wiki/spaces/WINE/pages/7832077)
-- Tasks: [Jira](https://mossandlichens.atlassian.net/browse/WINE-1)
+It works on a phone and on a computer.
 
-## Run it on the server
+<p>
+  <img src="docs/screenshots/list.png" width="24%" alt="The list of tasting notes, with a search box and filters">
+  <img src="docs/screenshots/wine.png" width="24%" alt="Step 1: the name, type and other details of the wine">
+  <img src="docs/screenshots/tasting.png" width="24%" alt="Step 2: how the wine looks, smells and tastes">
+  <img src="docs/screenshots/verdict.png" width="24%" alt="Step 3: a rating in stars, and whether to drink it again">
+</p>
 
-Each merge to `main` publishes a private image, `ghcr.io/mossandlichens/wine-tracker`. The server needs `docker login ghcr.io` with a token that has `read:packages`.
+## What you can do
 
-1. Copy `compose.yaml` to the server. If port 3000 is taken, change the first `3000` under `ports`.
-2. Add this to the `apps.mossandlichens.com` block of the Caddyfile, then reload Caddy:
+- **Write a note in three short steps:** the wine, how it tastes, and your verdict. Only the name of the wine is required.
+- **Find a note:** search for any word, or filter by type, grape, place or rating.
+- **Keep writing without a connection:** if it drops while you write, the app keeps your changes and saves them later.
+- **Export your notes:** download them all as a zip file. You can restore them from the same file.
+- **Create an account with your email address:** only you can see your notes in the app.
+
+<img src="docs/screenshots/sign-in.png" width="24%" alt="The page for signing in or creating an account">
+
+## For developers
+
+You need [Node.js](https://nodejs.org/) 24 or newer. To host the app, you need [Docker](https://docs.docker.com/get-started/get-docker/).
+
+### Run it locally
+
+1. Get the code and install the packages:
 
    ```
-   redir /wine-tracker /wine-tracker/
-   handle /wine-tracker/* {
-       reverse_proxy 127.0.0.1:3000
-   }
+   git clone https://github.com/mossandlichens/wine-tracker.git
+   cd wine-tracker
+   npm install
    ```
 
-3. Run `docker compose up -d`, then `docker compose logs`. The log shows a link for creating the owner's account. It works once. Until it is used, each restart prints a new one.
-4. Set up emails as described below, so that people can create an account. As the owner, you can remove a member's access under **Account**.
+2. Build the web app and start the server:
 
-If Caddy itself runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
+   ```
+   npm run build
+   npm start
+   ```
 
-**Sending emails:** anyone can create an account by confirming their email address, or choose a new password. The app sends these emails from support@mossandlichens.com through Strato. It reads the password of that mailbox from an encrypted file, which you make with OpenSSL. Without that file, only the owner has an account.
+3. The server prints a link. Open it to create the first account, which is the owner's account. The link works once.
 
-Run this in Bash, in the folder with `compose.yaml`:
+The app is now at http://localhost:3000. Your notes are in the `data` folder. Only the owner can have an account until you [set up emails](#4-set-up-emails).
 
-1. Make a random key, in a folder of its own:
+**To change the web app,** keep the server running and run `npm run dev` in a second terminal. Then open http://localhost:5173, where you see your changes at once. After a change to the server, stop it and run `npm start` again.
+
+### Test it
+
+Check the types and run the tests:
+
+```
+npm run typecheck
+npm test
+```
+
+Run the tests in a real browser. The first command is needed only once:
+
+```
+npx playwright install chromium
+npm run build
+npm run e2e
+```
+
+GitHub runs all these checks on every pull request.
+
+### Find your way in the code
+
+| Folder | What is in it |
+| --- | --- |
+| `shared/` | The fields of a note, search and export. The server and the web app both use them. |
+| `server/` | Accounts, emails and storage. Node runs these TypeScript files directly. |
+| `web/` | The web app, made with React. |
+| `test/` | Tests for the server, search, saving and export. |
+| `e2e/` | Tests in a real browser. |
+
+## Host it yourself with Docker
+
+### Try it on your computer
+
+Run this in the folder with the code:
+
+```
+docker build -t wine-tracker .
+docker run --rm -p 3000:3000 -v wine-tracker-try:/data wine-tracker
+```
+
+Open the link that it prints. Press Ctrl+C to stop. Your notes stay in the Docker volume `wine-tracker-try`.
+
+### Put it on a server
+
+You need a Linux server with Docker, and a web server with HTTPS, such as [Caddy](https://caddyserver.com/).
+
+#### 1. Get the image
+
+Each merge to `main` publishes the image `ghcr.io/mossandlichens/wine-tracker`. It is private. Sign in with a GitHub token that has the `read:packages` permission:
+
+```
+docker login ghcr.io
+```
+
+Or build the image on the server, in the folder with the code:
+
+```
+docker build -t ghcr.io/mossandlichens/wine-tracker .
+```
+
+#### 2. Set your address
+
+Copy `compose.yaml` to a folder on the server. It is set up for apps.mossandlichens.com. For another server, change these values:
+
+| Value | What it is |
+| --- | --- |
+| `PUBLIC_URL` | The full web address of the app |
+| `SMTP_HOST` and `SMTP_PORT` | The mail server that sends the emails |
+| `SMTP_USER` | The mailbox that sends the emails |
+
+If port 3000 is already used, change the first `3000` under `ports`.
+
+Then send visitors from your web server to the app. For Caddy, add this to the block of your domain in the Caddyfile and reload Caddy:
+
+```
+redir /wine-tracker /wine-tracker/
+handle /wine-tracker/* {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+If Caddy also runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
+
+#### 3. Start it
+
+```
+docker compose up -d
+docker compose logs
+```
+
+The log shows a link. Open it to create the owner's account. The link works once. Until you use it, each restart prints a new one.
+
+#### 4. Set up emails
+
+People get an email to create an account or to choose a new password. The app needs the password of your mailbox to send it. You store this password in an encrypted file.
+
+Run these steps in Bash on the server, in the folder with `compose.yaml`.
+
+1. Make a random key:
 
    ```
    sudo mkdir -p /etc/wine-tracker &&
    sudo openssl rand -hex -out /etc/wine-tracker/mail.key 32
    ```
 
-2. Type the mailbox password and encrypt it into `mail/mail-password.enc`. It is not shown, and does not end up in the shell's history:
+2. Type the mailbox password. The screen does not show it. This makes the encrypted file `mail/mail-password.enc`:
 
    ```
    (
@@ -45,51 +163,52 @@ Run this in Bash, in the folder with `compose.yaml`:
    )
    ```
 
-3. Let only the app read both files. It runs as user 1000 in the container:
+3. Let only the app read both files. The app runs as user 1000:
 
    ```
    sudo chown 1000 /etc/wine-tracker/mail.key mail/mail-password.enc &&
    sudo chmod 400 /etc/wine-tracker/mail.key mail/mail-password.enc
    ```
 
-4. Start the app with them, and send a test email to the mailbox itself:
+4. Restart the app and send a test email. It goes to the mailbox itself:
 
    ```
    docker compose up -d --force-recreate &&
    docker compose exec wine-tracker npm run test-mail
    ```
 
-To see what is in the file, run `sudo openssl enc -d -aes-256-cbc -pbkdf2 -a -pass file:/etc/wine-tracker/mail.key -in mail/mail-password.enc`. This shows the password. When the password changes, repeat steps 2 to 4.
+If the mailbox password changes, repeat steps 2 to 4.
 
-Never back up the key and the encrypted file to the same place: together they give the password away. For the same reason, this does not protect it from someone who controls the server.
+Do not keep a backup of the key and the encrypted file in the same place. Anyone who has both can read the password. This also means that a person who controls the server can read it.
 
-**Updating:** `docker compose pull && docker compose up -d`
+### Look after it
 
-**Backing up everyone's notes:** all data is in one SQLite file in the `wine-tracker-data` volume. This writes a consistent copy next to it:
+**Update the app:**
+
+```
+docker compose pull && docker compose up -d
+```
+
+If you build the image yourself, get the new code and build again instead of `docker compose pull`.
+
+**Back up all notes.** This makes a copy of the database in the `/data` folder of the container:
 
 ```
 docker compose exec wine-tracker node -e "new (require('node:sqlite').DatabaseSync)('/data/wine-tracker.db').exec(\"VACUUM INTO '/data/backup-' || strftime('%Y%m%d%H%M%S') || '.db'\")"
 ```
 
-Then copy it off the server with `docker compose cp`.
-
-**Owner forgot the password:** `docker compose exec wine-tracker npm run reset-link -- owner@example.com`
-
-**Good to know:** all apps on apps.mossandlichens.com share one web address, so the browser does not separate them from each other. Only put apps there that you trust.
-
-## Work on it
-
-Needs Node 24. The server runs its TypeScript files directly, without a build step.
+Then copy the folder to the server. Keep the file that starts with `backup-` in a safe place:
 
 ```
-npm install
-npm start        # the API, on port 3000. Prints the owner link; open it on port 5173
-npm run dev      # the web app, on port 5173
-npm run typecheck
-npm test
-npm run build && npx playwright install chromium && npm run e2e
+docker compose cp wine-tracker:/data ./wine-tracker-backup
 ```
 
-- `shared/` has the note's fields and the search, used by both sides.
-- `server/` has sign-in, emails and storage.
-- `web/` has the app. Code loaded after sign-in is built into `dist/members/`, which the server only sends to members.
+**Reset the owner's password.** Use the owner's email address. This prints a link to choose a new password:
+
+```
+docker compose exec wine-tracker npm run reset-link -- owner@example.com
+```
+
+**Remove a member:** sign in as the owner, open **Account** and choose **Remove access**.
+
+**Share a domain only with apps you trust.** Apps on the same domain, such as `example.com/wine-tracker/` and `example.com/other/`, are not protected from each other in the browser.

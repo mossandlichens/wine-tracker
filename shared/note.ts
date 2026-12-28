@@ -1,4 +1,4 @@
-// What a tasting note contains, in everyday words. The spec in Confluence lists the same fields.
+// What a tasting note contains, in everyday words.
 
 export type Values = Record<string, string>
 export interface NoteData {
