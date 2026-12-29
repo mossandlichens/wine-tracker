@@ -2,7 +2,7 @@
 
 Wine Tracker is a small web app for your wine notes. Write down each wine you taste, in your own words. Later, search your notes to find it again.
 
-It works on a phone and on a computer. Try it at https://apps.mossandlichens.com/wine-tracker/.
+It works on a phone and on a computer. The live app is at https://apps.mossandlichens.com/wine-tracker/.
 
 <p>
   <img src="docs/screenshots/list.png" width="24%" alt="The list of tasting notes, with a search box and filters">
