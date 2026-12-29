@@ -9,28 +9,29 @@ import { readPassword } from '../server/mail-password.ts'
 const PASSWORD = ' gehe1m & "schön" \\ $x'
 
 // The same OpenSSL commands as in the README.
-function setup(input = PASSWORD) {
-  const dir = mkdtempSync(join(tmpdir(), 'wt-'))
-  const files = { encrypted: join(dir, 'mail-password.enc'), key: join(dir, 'mail.key') }
-  execFileSync('openssl', ['rand', '-hex', '-out', files.key, '32'])
-  execFileSync('openssl', ['enc', '-aes-256-cbc', '-pbkdf2', '-a', '-pass', `file:${files.key}`, '-out', files.encrypted], { input })
-  return files
+function setup(input = PASSWORD): [file: string, key: string] {
+  const file = join(mkdtempSync(join(tmpdir(), 'wt-')), 'mail-password.enc')
+  const key = execFileSync('openssl', ['rand', '-hex', '32'], { encoding: 'utf8' }).trim()
+  execFileSync('openssl', ['enc', '-aes-256-cbc', '-pbkdf2', '-a', '-pass', 'env:MAIL_KEY', '-out', file], { input, env: { ...process.env, MAIL_KEY: key } })
+  return [file, key]
 }
 
 test('a password encrypted with OpenSSL can be read', () => {
-  assert.equal(readPassword(setup()), PASSWORD)
-  assert.equal(readPassword(setup(`${PASSWORD}\n`)), PASSWORD, 'without the line end that echo adds')
-  assert.equal(readPassword(setup('x'.repeat(200))), 'x'.repeat(200), 'over several lines')
+  assert.equal(readPassword(...setup()), PASSWORD)
+  assert.equal(readPassword(...setup(`${PASSWORD}\n`)), PASSWORD, 'without the line end that echo adds')
+  assert.equal(readPassword(...setup('x'.repeat(200))), 'x'.repeat(200), 'over several lines')
 })
 
-test('no file means no password, and a wrong key or file does not give the password away', () => {
-  const [a, b] = [setup(), setup()]
-  assert.equal(readPassword({ encrypted: `${a.encrypted}-none`, key: a.key }), null)
+test('no file or an empty one means no password, and a wrong key or file does not give the password away', () => {
+  const [[file, key], [, otherKey]] = [setup(), setup()]
+  assert.equal(readPassword(`${file}-none`, key), null)
   let wrong: string | null = null
   try {
-    wrong = readPassword({ encrypted: a.encrypted, key: b.key })
+    wrong = readPassword(file, otherKey)
   } catch { /* Usually it cannot be decrypted at all. */ }
   assert.notEqual(wrong, PASSWORD)
-  writeFileSync(a.encrypted, PASSWORD)
-  assert.throws(() => readPassword(a))
+  writeFileSync(file, PASSWORD)
+  assert.throws(() => readPassword(file, key))
+  writeFileSync(file, '')
+  assert.equal(readPassword(file, key), null)
 })

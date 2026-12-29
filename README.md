@@ -44,7 +44,7 @@ You need [Node.js](https://nodejs.org/) 24 or newer. To host the app, you need [
 
 3. The server prints a link. Open it to create the first account, which is the owner's account. The link works once.
 
-The app is now at http://localhost:3000. Your notes are in the `data` folder. Only the owner can have an account until you [set up emails](#4-set-up-emails).
+The app is now at http://localhost:3000. Your notes are in the `data` folder. Only the owner can have an account until you [host the app with emails](#put-it-on-a-server).
 
 **To change the web app,** keep the server running and run `npm run dev` in a second terminal. Then open http://localhost:5173, where you see your changes at once. After a change to the server, stop it and run `npm start` again.
 
@@ -94,19 +94,30 @@ Open the link that it prints. Press Ctrl+C to stop. Your notes stay in the Docke
 
 You need a Linux server with Docker, and a web server with HTTPS, such as [Caddy](https://caddyserver.com/).
 
-#### 1. Get the image
+The app comes as a public Docker image, `ghcr.io/mossandlichens/wine-tracker`. You do not need to sign in to get it. Each merge to `main` publishes a new one.
 
-Each merge to `main` publishes the image `ghcr.io/mossandlichens/wine-tracker`. It is public, so you do not need to sign in. Docker gets it when you start the app in step 3.
+All files are in one folder on the server:
 
-Or build the image on the server, in the folder with the code:
+| File | What it is |
+| --- | --- |
+| `docker-compose.yml` | Tells Docker how to run the app |
+| `.env` | Your settings, and the key for the mail password |
+| `mail-password.enc` | The encrypted password of the mailbox that sends the emails |
+
+Run the commands below in Bash, in this folder.
+
+#### 1. Get the files
 
 ```
-docker build -t ghcr.io/mossandlichens/wine-tracker .
+mkdir wine-tracker && cd wine-tracker
+curl -fO https://raw.githubusercontent.com/mossandlichens/wine-tracker/main/docker-compose.yml
+curl -fo .env https://raw.githubusercontent.com/mossandlichens/wine-tracker/main/.env.example
+chmod 600 .env
 ```
 
-#### 2. Set your address
+#### 2. Change the settings
 
-Copy `compose.yaml` to a folder on the server. It is set up for apps.mossandlichens.com. For another server, change these values:
+Open `.env` in an editor. It is set up for apps.mossandlichens.com. For another server, change these values:
 
 | Value | What it is |
 | --- | --- |
@@ -114,9 +125,36 @@ Copy `compose.yaml` to a folder on the server. It is set up for apps.mossandlich
 | `SMTP_HOST` and `SMTP_PORT` | The mail server that sends the emails |
 | `SMTP_USER` | The mailbox that sends the emails |
 
-If port 3000 is already used, change the first `3000` under `ports`.
+Leave `MAIL_KEY` empty for now. If port 3000 is already used on your server, change the first `3000` in `docker-compose.yml`.
 
-Then send visitors from your web server to the app. For Caddy, add this to the block of your domain in the Caddyfile and reload Caddy:
+#### 3. Encrypt the mail password
+
+People get an email to create an account or to choose a new password. To send it, the app needs the password of your mailbox. You store this password in an encrypted file.
+
+1. Make a random key. This writes it into `.env`:
+
+   ```
+   sed -i "s/^MAIL_KEY=.*/MAIL_KEY=$(openssl rand -hex 32)/" .env
+   ```
+
+2. Type the mailbox password. The screen does not show it. This makes the encrypted file `mail-password.enc`:
+
+   ```
+   (
+     export MAIL_KEY=$(sed -n 's/^MAIL_KEY=//p' .env)
+     IFS= read -rsp 'Mailbox password: ' PW; echo
+     printf %s "$PW" | openssl enc -aes-256-cbc -pbkdf2 -a -pass env:MAIL_KEY -out mail-password.enc
+     chmod 644 mail-password.enc
+   )
+   ```
+
+Keep `.env` secret. Anyone who has both files can read the password, so do not share the folder or put both files in the same backup.
+
+To use the app without emails, run `touch mail-password.enc` instead. Then only the owner can have an account.
+
+#### 4. Connect your web server
+
+Send visitors from your web server to the app. For Caddy, add this to the block of your domain in the Caddyfile and reload Caddy:
 
 ```
 redir /wine-tracker /wine-tracker/
@@ -127,7 +165,7 @@ handle /wine-tracker/* {
 
 If Caddy also runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
 
-#### 3. Start it
+#### 5. Start the app
 
 ```
 docker compose up -d
@@ -136,46 +174,11 @@ docker compose logs
 
 The log shows a link. Open it to create the owner's account. The link works once. Until you use it, each restart prints a new one.
 
-#### 4. Set up emails
+Then send a test email. It goes to the mailbox itself:
 
-People get an email to create an account or to choose a new password. The app needs the password of your mailbox to send it. You store this password in an encrypted file.
-
-Run these steps in Bash on the server, in the folder with `compose.yaml`.
-
-1. Make a random key:
-
-   ```
-   sudo mkdir -p /etc/wine-tracker &&
-   sudo openssl rand -hex -out /etc/wine-tracker/mail.key 32
-   ```
-
-2. Type the mailbox password. The screen does not show it. This makes the encrypted file `mail/mail-password.enc`:
-
-   ```
-   (
-     sudo mkdir -p mail
-     IFS= read -rsp 'Mailbox password: ' PW; echo
-     printf %s "$PW" | sudo openssl enc -aes-256-cbc -pbkdf2 -a -pass file:/etc/wine-tracker/mail.key -out mail/mail-password.enc
-   )
-   ```
-
-3. Let only the app read both files. The app runs as user 1000:
-
-   ```
-   sudo chown 1000 /etc/wine-tracker/mail.key mail/mail-password.enc &&
-   sudo chmod 400 /etc/wine-tracker/mail.key mail/mail-password.enc
-   ```
-
-4. Restart the app and send a test email. It goes to the mailbox itself:
-
-   ```
-   docker compose up -d --force-recreate &&
-   docker compose exec wine-tracker npm run test-mail
-   ```
-
-If the mailbox password changes, repeat steps 2 to 4.
-
-Do not keep a backup of the key and the encrypted file in the same place. Anyone who has both can read the password. This also means that a person who controls the server can read it.
+```
+docker compose exec wine-tracker npm run test-mail
+```
 
 ### Look after it
 
@@ -185,7 +188,11 @@ Do not keep a backup of the key and the encrypted file in the same place. Anyone
 docker compose pull && docker compose up -d
 ```
 
-If you build the image yourself, get the new code and build again instead of `docker compose pull`.
+**Change a setting or the mail password:** edit `.env`, or repeat the second command of step 3. Then start the app again:
+
+```
+docker compose up -d --force-recreate
+```
 
 **Back up all notes.** This makes a copy of the database in the `/data` folder of the container:
 
