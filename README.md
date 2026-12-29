@@ -2,7 +2,7 @@
 
 Wine Tracker is a small web app for your wine notes. Write down each wine you taste, in your own words. Later, search your notes to find it again.
 
-It works on a phone and on a computer.
+It works on a phone and on a computer. The live app is at https://apps.mossandlichens.com/wine-tracker/.
 
 <p>
   <img src="docs/screenshots/list.png" width="24%" alt="The list of tasting notes, with a search box and filters">
@@ -125,7 +125,7 @@ Open `.env` in an editor. It is set up for apps.mossandlichens.com. For another 
 | `SMTP_HOST` and `SMTP_PORT` | The mail server that sends the emails |
 | `SMTP_USER` | The mailbox that sends the emails |
 
-Leave `MAIL_KEY` empty for now. If port 3000 is already used on your server, change the first `3000` in `docker-compose.yml`.
+Leave `MAIL_KEY` empty for now. If port 3000 is already used on your server, change the first `3000` in `docker-compose.yml` to a free port, for example `127.0.0.1:8096:3000`.
 
 #### 3. Encrypt the mail password
 
@@ -163,7 +163,7 @@ handle /wine-tracker/* {
 }
 ```
 
-If Caddy also runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
+If you chose another port in step 2, use it here too. If Caddy also runs in Docker, put both containers on one network and use `wine-tracker:3000` instead of `127.0.0.1:3000`.
 
 #### 5. Start the app
 
